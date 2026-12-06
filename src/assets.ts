@@ -9,8 +9,8 @@ import { buildLightMaps, LightMaps } from './lighting';
 
 const BASE = import.meta.env.BASE_URL + 'assets/';
 
-export const SHIP_ART: ShipClass[] = ['fighter', 'corvette', 'miner', 'freighter', 'frigate'];
-export const TURRET_ART: TurretKind[] = ['light', 'heavy'];
+export const SHIP_ART: ShipClass[] = ['fighter', 'corvette', 'miner', 'freighter', 'frigate', 'battleship'];
+export const TURRET_ART: TurretKind[] = ['light', 'heavy', 'battery'];
 export const STATION_ART: StationType[] = ['outpost', 'refinery', 'hub', 'shipyard'];
 export const ASTEROID_VARIANTS = 4;
 export const WRECK_VARIANTS = 3;
@@ -32,8 +32,8 @@ const manifest: [key: string, path: string, resolution: number][] = [
 
 /** Lit art: [texture key, bevel width in world units, relief from painted detail]. */
 const LIT: [key: string, bevel: number, detail: number][] = [
-  ['ship_fighter', 2.2, 1], ['ship_corvette', 2.6, 1], ['ship_miner', 2.8, 1], ['ship_freighter', 2.6, 1.2], ['ship_frigate', 3.2, 1],
-  ['turret_light', 1.1, 0.8], ['turret_heavy', 1.4, 0.8],
+  ['ship_fighter', 2.2, 1], ['ship_corvette', 2.6, 1], ['ship_miner', 2.8, 1], ['ship_freighter', 2.6, 1.2], ['ship_frigate', 3.2, 1], ['ship_battleship', 4.2, 1],
+  ['turret_light', 1.1, 0.8], ['turret_heavy', 1.4, 0.8], ['turret_battery', 1.8, 0.8],
   ...STATION_ART.map(t => [`station_${t}`, 6.5, 1.4] as [string, number, number]),
   ...Array.from({ length: ASTEROID_VARIANTS }, (_, i) => [`asteroid_${i + 1}`, 5, 1.6] as [string, number, number]),
   ...Array.from({ length: WRECK_VARIANTS }, (_, i) => [`wreck_${i + 1}`, 2.4, 1] as [string, number, number]),

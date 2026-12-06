@@ -28,10 +28,11 @@ export interface Input {
   targetId?: number | null;
 }
 export type Fx =
-  | { kind: 'explosion'; sector: number; x: number; y: number; size: number }
-  | { kind: 'hit'; sector: number; x: number; y: number; shield: boolean; owner?: number }
-  | { kind: 'jump'; sector: number; x: number; y: number; owner?: number }
-  | { kind: 'fire'; sector: number; x: number; y: number; weapon: WeaponId; owner: number; turret?: boolean };
+  | { kind: 'explosion'; sector: number; x: number; y: number; size: number; cls?: ShipClass }
+  | { kind: 'hit'; sector: number; x: number; y: number; shield: boolean; owner?: number; cls?: ShipClass; weapon?: WeaponId }
+  | { kind: 'jump'; sector: number; x: number; y: number; owner?: number; cls?: ShipClass }
+  /** cls: the hull that fired (absent for station guns), so each class sounds and flashes its own way. */
+  | { kind: 'fire'; sector: number; x: number; y: number; weapon: WeaponId; owner: number; turret?: boolean; cls?: ShipClass };
 export const fxQueue: Fx[] = [];
 
 // ---------- lookups ----------
@@ -313,14 +314,14 @@ export function hops(s: GameState, from: number, to: number) {
 function jump(s: GameState, ship: Ship, gate: Gate) {
   const from = ship.sector;
   const dest = s.sectors[gate.to].gates.find(g => g.to === from)!;
-  fxQueue.push({ kind: 'jump', sector: from, x: ship.x, y: ship.y });
+  fxQueue.push({ kind: 'jump', sector: from, x: ship.x, y: ship.y, cls: ship.cls });
   const len = Math.hypot(dest.x, dest.y) || 1;
   ship.sector = gate.to;
   ship.x = dest.x - (dest.x / len) * 200; ship.y = dest.y - (dest.y / len) * 200;
   const sp = Math.hypot(ship.vx, ship.vy);
   ship.vx = (-dest.x / len) * sp * 0.5; ship.vy = (-dest.y / len) * sp * 0.5;
   ship.angle = Math.atan2(-dest.y, -dest.x);
-  fxQueue.push({ kind: 'jump', sector: ship.sector, x: ship.x, y: ship.y, owner: ship.id });
+  fxQueue.push({ kind: 'jump', sector: ship.sector, x: ship.x, y: ship.y, owner: ship.id, cls: ship.cls });
   trainShip(s, ship, 'navigation', 0.3);
   if (isPiloted(s, ship.id)) log(s, `Jumped to ${s.sectors[ship.sector].name}.`, 'info');
 }
@@ -393,7 +394,7 @@ function fire(s: GameState, ship: Ship, st: Stats, targetId: number | null, aim 
   if (ship.cd > 0) return;
   const w = WEAPONS[ship.weapon], guns = SHIP_CLASSES[ship.cls].guns;
   ship.cd = w.cd * (1 - crewSkill(s, ship, 'gunnery') / 400);
-  fxQueue.push({ kind: 'fire', sector: ship.sector, x: ship.x, y: ship.y, weapon: ship.weapon, owner: ship.id });
+  fxQueue.push({ kind: 'fire', sector: ship.sector, x: ship.x, y: ship.y, weapon: ship.weapon, owner: ship.id, cls: ship.cls });
   const size = SHIP_CLASSES[ship.cls].size;
   for (let i = 0; i < guns; i++) {
     const off = guns > 1 ? (i - (guns - 1) / 2) * 14 : 0;
@@ -465,7 +466,7 @@ function updateTurrets(s: GameState, ship: Ship, st: Stats, selId: number | null
         vx: Math.cos(sp) * g.speed + ship.vx * 0.5, vy: Math.sin(sp) * g.speed + ship.vy * 0.5,
         dmg: g.dmg * st.dmgMult, life: g.range / g.speed, owner: ship.id, faction: ship.faction, weapon: g.weapon, target: null,
       });
-      fxQueue.push({ kind: 'fire', sector: ship.sector, x: px, y: py, weapon: g.weapon, owner: ship.id, turret: true });
+      fxQueue.push({ kind: 'fire', sector: ship.sector, x: px, y: py, weapon: g.weapon, owner: ship.id, turret: true, cls: ship.cls });
     }
   });
 }
@@ -480,7 +481,7 @@ function applyDamage(s: GameState, t: Ship, dmg: number, weapon: WeaponId, attac
   t.shield -= absorbed;
   const leftover = (shieldDmg - absorbed) / w.vsShield;
   const hullDmg = leftover * w.vsHull;
-  fxQueue.push({ kind: 'hit', sector: t.sector, x: t.x, y: t.y, shield: hullDmg <= 0, owner: attackerId });
+  fxQueue.push({ kind: 'hit', sector: t.sector, x: t.x, y: t.y, shield: hullDmg <= 0, owner: attackerId, cls: t.cls, weapon });
   if (hullDmg > 0) {
     t.hull -= hullDmg;
     if (t.faction === 'player' && t.crew.length && Math.random() < 0.06) {
@@ -506,7 +507,7 @@ function applyDamage(s: GameState, t: Ship, dmg: number, weapon: WeaponId, attac
 
 function destroyShip(s: GameState, ship: Ship, killer?: Ship) {
   const def = SHIP_CLASSES[ship.cls];
-  fxQueue.push({ kind: 'explosion', sector: ship.sector, x: ship.x, y: ship.y, size: def.size });
+  fxQueue.push({ kind: 'explosion', sector: ship.sector, x: ship.x, y: ship.y, size: def.size, cls: ship.cls });
   const loot: Cargo = {};
   for (const [g, n] of Object.entries(ship.cargo) as [Good, number][]) if (n * 0.5 >= 1) loot[g] = Math.floor(n * 0.5);
   if (Math.random() < 0.4) loot.metals = (loot.metals || 0) + randi(5, 20);

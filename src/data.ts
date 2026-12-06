@@ -27,7 +27,7 @@ export const FACTIONS: Record<FactionId, { name: string; short: string; color: n
 };
 export const HOSTILE_REP = -25;
 
-export type ShipClass = 'fighter' | 'corvette' | 'miner' | 'freighter' | 'frigate';
+export type ShipClass = 'fighter' | 'corvette' | 'miner' | 'freighter' | 'frigate' | 'battleship';
 export interface ShipClassDef {
   name: string; hull: number; shield: number; shieldRegen: number;
   speed: number; accel: number; turn: number; cargo: number; mining: number;
@@ -42,9 +42,32 @@ export const SHIP_CLASSES: Record<ShipClass, ShipClassDef> = {
   miner: { name: 'Mining Vessel', hull: 240, shield: 90, shieldRegen: 7, speed: 190, accel: 120, turn: 1.7, cargo: 240, mining: 5, guns: 1, size: 20, price: 22000, crewMax: 3, upkeep: 4, weapon: 'light_laser', desc: 'Resource extraction specialist.', mats: { metals: 35, components: 14, energy: 15 } },
   freighter: { name: 'Freighter', hull: 320, shield: 130, shieldRegen: 8, speed: 185, accel: 95, turn: 1.4, cargo: 420, mining: 0, guns: 1, size: 24, price: 34000, crewMax: 3, upkeep: 5, weapon: 'light_laser', desc: 'Large cargo hold, built for trade.', mats: { metals: 55, components: 18, energy: 20 } },
   frigate: { name: 'Frigate', hull: 950, shield: 520, shieldRegen: 22, speed: 170, accel: 95, turn: 1.1, cargo: 120, mining: 0, guns: 2, size: 34, price: 110000, crewMax: 6, upkeep: 14, weapon: 'heavy_laser', desc: 'Heavy warship for fleet protection.', mats: { metals: 120, components: 50, rare: 12, energy: 40 } },
+  battleship: { name: 'Battleship', hull: 3400, shield: 1700, shieldRegen: 45, speed: 112, accel: 48, turn: 0.5, cargo: 300, mining: 0, guns: 2, size: 80, price: 420000, crewMax: 14, upkeep: 42, weapon: 'plasma', desc: 'Huge capital ship: plasma siege guns, triple-cannon batteries and broadside heavies.', mats: { metals: 320, components: 140, rare: 45, energy: 110 } },
 };
 
-export type WeaponId = 'light_laser' | 'heavy_laser' | 'cannon' | 'missile';
+/** Per-hull sound and effect character: each class looks and sounds different in flight, in a fight and when it dies. */
+export type BoomStyle = 'pop' | 'standard' | 'rocky' | 'cargo' | 'chain' | 'capital';
+export interface ShipFxDef {
+  /** Engine plume tint and how fast it flickers (0 = steady). */
+  plume: number; flicker: number;
+  /** Exhaust left behind while thrusting: none, dirty smoke, or hot sparks. */
+  exhaust: 'none' | 'smoke' | 'sparks';
+  /** Pitch multiplier for this hull's guns, and a low body thump layered under each shot (0 = none). */
+  pitch: number; thump: number;
+  /** Engine sound: noise filter centre and Q, a tonal layer (Hz, waveform, mix) and a chug rate (0 = smooth). */
+  engine: { noise: number; q: number; tone: number; wave: OscillatorType; mix: number; chug: number };
+  boom: BoomStyle;
+}
+export const SHIP_FX: Record<ShipClass, ShipFxDef> = {
+  fighter: { plume: 0x5fd8ff, flicker: 40, exhaust: 'none', pitch: 1.35, thump: 0, engine: { noise: 420, q: 4, tone: 310, wave: 'sawtooth', mix: 0.10, chug: 0 }, boom: 'pop' },
+  corvette: { plume: 0x7fb0ff, flicker: 25, exhaust: 'none', pitch: 1.1, thump: 0, engine: { noise: 260, q: 3, tone: 150, wave: 'triangle', mix: 0.12, chug: 0 }, boom: 'standard' },
+  miner: { plume: 0xffa040, flicker: 18, exhaust: 'smoke', pitch: 0.95, thump: 0, engine: { noise: 180, q: 2, tone: 72, wave: 'square', mix: 0.08, chug: 7 }, boom: 'rocky' },
+  freighter: { plume: 0xffd27a, flicker: 10, exhaust: 'smoke', pitch: 0.9, thump: 0, engine: { noise: 140, q: 2.5, tone: 58, wave: 'sawtooth', mix: 0.10, chug: 3.5 }, boom: 'cargo' },
+  frigate: { plume: 0xc68bff, flicker: 14, exhaust: 'sparks', pitch: 0.8, thump: 0.35, engine: { noise: 120, q: 3.5, tone: 46, wave: 'sawtooth', mix: 0.16, chug: 0 }, boom: 'chain' },
+  battleship: { plume: 0xbff4ff, flicker: 6, exhaust: 'sparks', pitch: 0.6, thump: 0.8, engine: { noise: 80, q: 5, tone: 31, wave: 'sawtooth', mix: 0.24, chug: 1.2 }, boom: 'capital' },
+};
+
+export type WeaponId = 'light_laser' | 'heavy_laser' | 'cannon' | 'missile' | 'plasma';
 export interface WeaponDef {
   name: string; dmg: number; cd: number; speed: number; range: number;
   color: number; price: number; vsShield: number; vsHull: number; homing?: boolean;
@@ -56,13 +79,15 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
   heavy_laser: { name: 'Heavy Laser', dmg: 24, cd: 0.6, speed: 900, range: 780, color: 0xff7af0, price: 7000, vsShield: 1.1, vsHull: 0.9, gimbal: 0.12 },
   cannon: { name: 'Projectile Cannon', dmg: 15, cd: 0.33, speed: 680, range: 620, color: 0xffd27a, price: 4500, vsShield: 0.6, vsHull: 1.6, gimbal: 0.08 },
   missile: { name: 'Missile Launcher', dmg: 70, cd: 2.6, speed: 420, range: 1150, color: 0xff9a4a, price: 11000, vsShield: 1, vsHull: 1, homing: true, gimbal: 0.6 },
+  plasma: { name: 'Plasma Siege Cannon', dmg: 62, cd: 1.35, speed: 640, range: 1000, color: 0x8dff6a, price: 48000, vsShield: 1.25, vsHull: 1.2, gimbal: 0.1 },
 };
 
 /** Turret guns: fire on their own at the ship's target or any hostile in reach. */
-export type TurretKind = 'light' | 'heavy';
+export type TurretKind = 'light' | 'heavy' | 'battery';
 export const TURRET_GUNS: Record<TurretKind, { dmg: number; cd: number; speed: number; range: number; turn: number; barrel: number; weapon: WeaponId }> = {
   light: { dmg: 5, cd: 0.55, speed: 950, range: 640, turn: 3.6, barrel: 7, weapon: 'light_laser' },
   heavy: { dmg: 11, cd: 0.95, speed: 900, range: 740, turn: 2.2, barrel: 9, weapon: 'heavy_laser' },
+  battery: { dmg: 20, cd: 1.15, speed: 720, range: 860, turn: 1.1, barrel: 13, weapon: 'cannon' },
 };
 /** Turret mounts per hull, in the ship SVG's coordinates (+x = nose). `rest` is where the barrel points when idle,
  *  `arc` the half-angle it can swing away from `rest` (π = all round). */
@@ -81,6 +106,19 @@ export const TURRETS: Record<ShipClass, TurretMount[]> = {
     { x: -8, y: 0, kind: 'heavy', rest: 0, arc: Math.PI },
     { x: -14, y: -16, kind: 'light', rest: -Math.PI / 2, arc: 1.7 },
     { x: -14, y: 16, kind: 'light', rest: Math.PI / 2, arc: 1.7 },
+  ],
+  battleship: [
+    { x: 54, y: 0, kind: 'battery', rest: 0, arc: 2.5 },
+    { x: 30, y: 0, kind: 'battery', rest: 0, arc: 2.5 },
+    { x: -44, y: 0, kind: 'battery', rest: Math.PI, arc: 2.5 },
+    { x: 6, y: -31, kind: 'heavy', rest: -Math.PI / 2, arc: 1.6 },
+    { x: 6, y: 31, kind: 'heavy', rest: Math.PI / 2, arc: 1.6 },
+    { x: -30, y: -32, kind: 'heavy', rest: -Math.PI / 2, arc: 1.6 },
+    { x: -30, y: 32, kind: 'heavy', rest: Math.PI / 2, arc: 1.6 },
+    { x: 70, y: -8, kind: 'light', rest: -0.6, arc: 1.9 },
+    { x: 70, y: 8, kind: 'light', rest: 0.6, arc: 1.9 },
+    { x: -64, y: -22, kind: 'light', rest: -Math.PI / 2, arc: 1.8 },
+    { x: -64, y: 22, kind: 'light', rest: Math.PI / 2, arc: 1.8 },
   ],
 };
 

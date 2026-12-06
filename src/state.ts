@@ -190,7 +190,7 @@ export function makeShip(s: GameState, cls: ShipClass, faction: FactionId, role:
     thrust: 0, miningId: null, salvageId: null, autopilot: false, regenDelay: 0,
   };
   if (faction === 'syndicate' && Math.random() < 0.3) ship.weapon = 'cannon';
-  if (cls === 'frigate' && faction === 'terran') ship.modules.shield = 1;
+  if ((cls === 'frigate' || cls === 'battleship') && faction === 'terran') ship.modules.shield = 1;
   return ship;
 }
 
@@ -344,6 +344,7 @@ export const NPC_TARGETS: { faction: FactionId; role: NpcRole; cls: ShipClass; n
   { faction: 'terran', role: 'patrol', cls: 'fighter', n: 8, sectors: [0, 1, 3, 7, 8] },
   { faction: 'terran', role: 'patrol', cls: 'corvette', n: 4, sectors: [1, 3, 8] },
   { faction: 'terran', role: 'patrol', cls: 'frigate', n: 2, sectors: [1, 3] },
+  { faction: 'terran', role: 'patrol', cls: 'battleship', n: 1, sectors: [1, 3] },
   { faction: 'syndicate', role: 'pirate', cls: 'fighter', n: 9, sectors: [2, 6, 9, 10] },
   { faction: 'syndicate', role: 'pirate', cls: 'corvette', n: 3, sectors: [2, 6, 9] },
 ];

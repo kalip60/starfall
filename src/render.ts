@@ -1,5 +1,5 @@
 import { Application, Container, Graphics, Sprite, Text, Texture } from 'pixi.js';
-import { FACTIONS, GOODS, SHIP_CLASSES, STATION_CELL, STATION_MODULES, STATION_TYPES, ShipClass, StationModuleId, TURRETS, WEAPONS } from './data';
+import { BoomStyle, FACTIONS, GOODS, SHIP_CLASSES, SHIP_FX, STATION_CELL, STATION_MODULES, STATION_TYPES, ShipClass, StationModuleId, TURRETS, WEAPONS } from './data';
 import { GameState, Ship, Station } from './state';
 import { isModular, OwnStation, stationSize } from './stations';
 import { firingSolution, Fx, isOtherPilotShip, pilotName, playerChar, playerShip, shipStats } from './sim';
@@ -16,7 +16,9 @@ const ENGINES: Record<ShipClass, [number, number, number][]> = {
   miner: [[-27, -8, 0.5], [-27, 8, 0.5]],
   freighter: [[-32, -5.5, 0.55], [-32, 5.5, 0.55]],
   frigate: [[-43, -12.5, 0.55], [-43, 12.5, 0.55], [-45, 0, 0.8]],
+  battleship: [[-96, -24.5, 1.15], [-97, -8, 1.05], [-97, 8, 1.05], [-96, 24.5, 1.15]],
 };
+const EXPLOSION_FIRE = [0xffd27a, 0xff8a3d, 0xff5a3d, 0xffffff];
 /** Station art is drawn so that radius 80 in the SVG equals STATION_TYPES[t].size 80. */
 const STATION_ART_RADIUS = 80;
 
@@ -45,7 +47,7 @@ class SpritePool {
   end() { for (let i = this.used; i < this.items.length; i++) this.items[i].visible = false; }
 }
 
-interface ShipView { root: Container; flames: { sp: Sprite; s: number }[]; shield: Sprite; rig: LightRig; turrets: { c: Container; rig: LightRig; a: number }[] }
+interface ShipView { root: Container; flames: { sp: Sprite; glow: Sprite; s: number; x: number; y: number }[]; shield: Sprite; rig: LightRig; turrets: { c: Container; rig: LightRig; a: number }[] }
 
 export class Renderer {
   app = new Application();
@@ -180,7 +182,7 @@ export class Renderer {
     for (const [k, v] of this.sprites) { v.destroy({ children: true }); this.sprites.delete(k); }
     this.shipViews.clear(); this.shieldFlash.clear(); this.vortices = []; this.hubs = []; this.stationRigs = [];
     // effects left over from the system we just left
-    this.particles = []; this.fxPool.begin(); this.fxPool.end(); this.smokePool.begin(); this.smokePool.end();
+    this.particles = []; this.pending = []; this.shake = 0; this.fxPool.begin(); this.fxPool.end(); this.smokePool.begin(); this.smokePool.end();
     this.dynLayer.removeChildren();
     this.nebula.removeChildren().forEach(c => c.destroy());
     const sec = s.sectors[this.viewSector];
@@ -251,11 +253,14 @@ export class Renderer {
 
   private makeShipView(ship: Ship): ShipView {
     const root = new Container();
+    const plume = SHIP_FX[ship.cls].plume;
     const flames = ENGINES[ship.cls].map(([x, y, s]) => {
       const sp = new Sprite(tex('fx_flame')); sp.anchor.set(1, 0.5); sp.position.set(x, y);
-      sp.scale.set(s); sp.tint = 0x66ccff; sp.blendMode = 'add';
-      root.addChild(sp);
-      return { sp, s };
+      sp.scale.set(s); sp.tint = plume; sp.blendMode = 'add';
+      const glow = new Sprite(tex('fx_glow')); glow.anchor.set(0.5); glow.position.set(x, y);
+      glow.scale.set(s * 0.5); glow.tint = plume; glow.blendMode = 'add';
+      root.addChild(sp, glow);
+      return { sp, glow, s, x, y };
     });
     const hull = new Sprite(tex(`ship_${ship.cls}`)); hull.anchor.set(0.5);
     const trim = new Sprite(tex(`ship_${ship.cls}_trim`)); trim.anchor.set(0.5); trim.tint = FACTIONS[ship.faction].color;
@@ -291,7 +296,9 @@ export class Renderer {
 
     const W = this.app.screen.width, H = this.app.screen.height, z = this.cam.zoom;
     this.world.scale.set(z);
-    this.world.position.set(W / 2 - this.cam.x * z, H / 2 - this.cam.y * z);
+    this.shake = Math.max(0, this.shake - dt * Math.max(12, this.shake * 3));
+    const shx = (Math.random() - 0.5) * 2 * this.shake, shy = (Math.random() - 0.5) * 2 * this.shake;
+    this.world.position.set(W / 2 - (this.cam.x + shx) * z, H / 2 - (this.cam.y + shy) * z);
     this.stars.forEach((l, i) => { const f = 0.08 + i * 0.12; l.position.set(W / 2 - this.cam.x * f, H / 2 - this.cam.y * f); });
     this.nebula.position.set(W / 2 - this.cam.x * 0.04, H / 2 - this.cam.y * 0.04);
 
@@ -347,12 +354,22 @@ export class Renderer {
         t.a += d * Math.min(1, dt * 18);
         t.c.rotation = t.a; t.rig.update(pp.a + t.a);
       });
-      const on = ship.thrust > 0;
-      for (const f of view.flames) {
-        const flick = 0.85 + Math.random() * 0.3;
+      const on = ship.thrust > 0, fx = SHIP_FX[ship.cls];
+      const c = Math.cos(pp.a), sn = Math.sin(pp.a);
+      view.flames.forEach((f, i) => {
+        // small hulls flicker fast and ragged; capital engines throb slowly and steadily
+        const flick = 0.85 + Math.sin(s.time * fx.flicker + i * 1.7) * 0.12 + Math.random() * (fx.flicker / 200);
         f.sp.scale.set(f.s * (on ? flick : 0.22), f.s * (on ? 1 : 0.6));
         f.sp.alpha = on ? 0.95 : 0.5;
-      }
+        f.glow.scale.set(f.s * (on ? 0.55 + flick * 0.2 : 0.3)); f.glow.alpha = on ? 0.9 : 0.45;
+        if (!on || fx.exhaust === 'none') return;
+        const wx = pp.x + (f.x - 6 * f.s) * c - f.y * sn, wy = pp.y + (f.x - 6 * f.s) * sn + f.y * c;
+        const bx = -c * 60 * f.s, by = -sn * 60 * f.s;
+        if (fx.exhaust === 'smoke' && Math.random() < dt * 14)
+          this.emit({ x: wx, y: wy, vx: ship.vx * 0.6 + bx, vy: ship.vy * 0.6 + by, life: 1, max: 1, color: 0x58524c, size: 5 * f.s + 3, kind: 'smoke', grow: 2.2, sector });
+        else if (fx.exhaust === 'sparks' && Math.random() < dt * 22)
+          this.emit({ x: wx, y: wy, vx: ship.vx * 0.8 + bx * 2 + (Math.random() - 0.5) * 30, vy: ship.vy * 0.8 + by * 2 + (Math.random() - 0.5) * 30, life: 0.45, max: 0.45, color: fx.plume, size: 3 + f.s * 3, kind: 'glow', sector });
+      });
       const sf = Math.max(0, (this.shieldFlash.get(ship.id) ?? 0) - dt * 2.5);
       this.shieldFlash.set(ship.id, sf);
       view.shield.alpha = sf;
@@ -389,6 +406,12 @@ export class Renderer {
         const tr = this.fxPool.get(tex('fx_glow')); tr.position.set(px - Math.cos(ang) * 9, py - Math.sin(ang) * 9); tr.scale.set(0.3 + Math.random() * 0.1); tr.tint = 0xffb060;
         const m = this.fxPool.get(tex('fx_missile')); m.anchor.set(0.5); m.position.set(px, py); m.rotation = ang; m.blendMode = 'normal';
         if (Math.random() < dt * 30) this.emit({ x: px - Math.cos(ang) * 10, y: py - Math.sin(ang) * 10, vx: 0, vy: 0, life: 0.8, max: 0.8, color: 0x9a9a9a, size: 6, kind: 'smoke', grow: 1.5, sector });
+      } else if (p.weapon === 'plasma') {
+        // a writhing ball of plasma with a long tail, shedding sparks
+        const halo = this.fxPool.get(tex('fx_glow')); halo.position.set(px, py); halo.scale.set(0.9 + Math.random() * 0.25); halo.tint = w.color; halo.alpha = 0.85;
+        const tail = this.fxPool.get(tex('fx_laser')); tail.position.set(px, py); tail.rotation = ang; tail.tint = w.color; tail.scale.set(2.6, 3.2);
+        const core = this.fxPool.get(tex('fx_glow')); core.position.set(px, py); core.scale.set(0.35); core.tint = 0xffffff;
+        if (Math.random() < dt * 40) this.emit({ x: px, y: py, vx: (Math.random() - 0.5) * 70 + p.vx * 0.1, vy: (Math.random() - 0.5) * 70 + p.vy * 0.1, life: 0.35, max: 0.35, color: w.color, size: 4, kind: 'spark', sector });
       } else {
         const sp = this.fxPool.get(tex(p.weapon === 'cannon' ? 'fx_slug' : 'fx_laser'));
         sp.position.set(px, py); sp.rotation = ang; sp.tint = w.color;
@@ -502,42 +525,129 @@ export class Renderer {
     for (const e of events) {
       if (e.sector !== sector) continue; // other systems aren't drawn
       if (e.kind === 'explosion') {
-        const sz = e.size;
-        this.emit({ x: e.x, y: e.y, vx: 0, vy: 0, life: 0.35, max: 0.35, color: 0xffffff, size: sz * 3, kind: 'glow', grow: 0.6, sector: e.sector });
-        this.emit({ x: e.x, y: e.y, vx: 0, vy: 0, life: 0.9, max: 0.9, color: 0xff8a3d, size: sz * 2.2, kind: 'glow', grow: 0.8, sector: e.sector });
-        this.emit({ x: e.x, y: e.y, vx: 0, vy: 0, life: 0.7, max: 0.7, color: 0xffd27a, size: sz * 1.2, kind: 'ring', grow: 4, sector: e.sector });
-        for (let i = 0; i < 24 + sz; i++) {
-          const a = Math.random() * Math.PI * 2, sp = Math.random() * (80 + sz * 8);
-          this.emit({ x: e.x, y: e.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 0.5 + Math.random() * 0.9, max: 1.4, color: [0xffd27a, 0xff8a3d, 0xff5a3d, 0xffffff][i % 4], size: 3 + Math.random() * sz * 0.35, kind: 'spark', sector: e.sector });
-        }
-        for (let i = 0; i < 6 + sz / 3; i++) {
-          const a = Math.random() * Math.PI * 2, sp = Math.random() * (20 + sz * 2);
-          this.emit({ x: e.x, y: e.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 1.5 + Math.random() * 1.2, max: 2.7, color: 0x6a6460, size: sz * 0.6, kind: 'smoke', grow: 2, sector: e.sector });
-        }
+        this.explode(e.x, e.y, e.size, e.sector, e.cls ? SHIP_FX[e.cls].boom : 'standard', e.cls);
       } else if (e.kind === 'hit') {
         if (e.shield) {
           for (const sh of s.ships) if (sh.sector === e.sector && Math.abs(sh.x - e.x) < 1 && Math.abs(sh.y - e.y) < 1) { this.shieldFlash.set(sh.id, 0.9); break; }
         }
-        const col = e.shield ? 0x6fc8ff : 0xffb36b;
-        this.emit({ x: e.x, y: e.y, vx: 0, vy: 0, life: 0.2, max: 0.2, color: col, size: 10, kind: 'glow', sector: e.sector });
-        for (let i = 0; i < 6; i++) {
-          const a = Math.random() * Math.PI * 2, sp = 40 + Math.random() * 140;
-          this.emit({ x: e.x + (Math.random() - 0.5) * 16, y: e.y + (Math.random() - 0.5) * 16, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 0.3, max: 0.3, color: col, size: 4, kind: 'spark', sector: e.sector });
+        // spread the impact over the hull: big ships take hits all along their length
+        const r = e.cls ? SHIP_CLASSES[e.cls].size * 0.6 : 8;
+        const hx = e.x + (Math.random() - 0.5) * r, hy = e.y + (Math.random() - 0.5) * r;
+        const big = e.weapon === 'plasma' ? 2.2 : 1;
+        const col = e.shield ? 0x6fc8ff : e.weapon === 'plasma' ? 0x8dff6a : 0xffb36b;
+        this.emit({ x: hx, y: hy, vx: 0, vy: 0, life: 0.2 * big, max: 0.2 * big, color: col, size: 10 * big, kind: 'glow', sector: e.sector });
+        if (big > 1) this.emit({ x: hx, y: hy, vx: 0, vy: 0, life: 0.35, max: 0.35, color: col, size: 12, kind: 'ring', grow: 3, sector: e.sector });
+        for (let i = 0; i < 6 * big; i++) {
+          const a = Math.random() * Math.PI * 2, sp = 40 + Math.random() * 140 * big;
+          this.emit({ x: hx + (Math.random() - 0.5) * 16, y: hy + (Math.random() - 0.5) * 16, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 0.3, max: 0.3, color: col, size: 4, kind: 'spark', sector: e.sector });
         }
       } else if (e.kind === 'jump') {
-        this.emit({ x: e.x, y: e.y, vx: 0, vy: 0, life: 0.7, max: 0.7, color: 0x9fd4ff, size: 30, kind: 'ring', grow: 5, sector: e.sector });
-        this.emit({ x: e.x, y: e.y, vx: 0, vy: 0, life: 0.5, max: 0.5, color: 0xdff2ff, size: 60, kind: 'glow', grow: 0.5, sector: e.sector });
+        const k = e.cls ? Math.max(0.6, SHIP_CLASSES[e.cls].size / 22) : 1;
+        this.emit({ x: e.x, y: e.y, vx: 0, vy: 0, life: 0.7 * Math.sqrt(k), max: 0.7 * Math.sqrt(k), color: 0x9fd4ff, size: 30 * k, kind: 'ring', grow: 5, sector: e.sector });
+        this.emit({ x: e.x, y: e.y, vx: 0, vy: 0, life: 0.5, max: 0.5, color: 0xdff2ff, size: 60 * k, kind: 'glow', grow: 0.5, sector: e.sector });
+        if (e.cls && k > 2) { // capital jumps tear a second, slower rift
+          this.emit({ x: e.x, y: e.y, vx: 0, vy: 0, life: 1.4, max: 1.4, color: SHIP_FX[e.cls].plume, size: 40 * k, kind: 'ring', grow: 3, sector: e.sector });
+          this.shakeAt(e.x, e.y, 6);
+        }
       } else if (e.kind === 'fire') {
         const sh = s.ships.find(x => x.id === e.owner);
+        const col = WEAPONS[e.weapon].color;
         if (e.turret) {
-          this.emit({ x: e.x, y: e.y, vx: sh?.vx ?? 0, vy: sh?.vy ?? 0, life: 0.08, max: 0.08, color: WEAPONS[e.weapon].color, size: 5, kind: 'glow', sector: e.sector });
+          const big = e.weapon === 'cannon' && e.cls === 'battleship';
+          this.emit({ x: e.x, y: e.y, vx: sh?.vx ?? 0, vy: sh?.vy ?? 0, life: big ? 0.14 : 0.08, max: big ? 0.14 : 0.08, color: col, size: big ? 12 : 5, kind: 'glow', sector: e.sector });
+          if (big) this.emit({ x: e.x, y: e.y, vx: (sh?.vx ?? 0) * 0.5, vy: (sh?.vy ?? 0) * 0.5, life: 0.8, max: 0.8, color: 0x6a6460, size: 6, kind: 'smoke', grow: 2, sector: e.sector });
         } else if (sh) {
-          const nose = SHIP_CLASSES[sh.cls].size;
-          this.emit({ x: sh.x + Math.cos(sh.angle) * nose, y: sh.y + Math.sin(sh.angle) * nose, vx: sh.vx, vy: sh.vy, life: 0.1, max: 0.1, color: WEAPONS[e.weapon].color, size: 8, kind: 'glow', sector: e.sector });
+          const d = SHIP_CLASSES[sh.cls], nose = d.size, k = Math.max(0.7, Math.sqrt(nose / 18));
+          const mx = sh.x + Math.cos(sh.angle) * nose, my = sh.y + Math.sin(sh.angle) * nose;
+          this.emit({ x: mx, y: my, vx: sh.vx, vy: sh.vy, life: 0.1 * k, max: 0.1 * k, color: col, size: 8 * k, kind: 'glow', sector: e.sector });
+          if (e.weapon === 'plasma') {
+            this.emit({ x: mx, y: my, vx: sh.vx, vy: sh.vy, life: 0.4, max: 0.4, color: col, size: 14 * k, kind: 'ring', grow: 2.5, sector: e.sector });
+            for (let i = 0; i < 10; i++) {
+              const a = sh.angle + (Math.random() - 0.5) * 1.4, sp = 80 + Math.random() * 160;
+              this.emit({ x: mx, y: my, vx: sh.vx + Math.cos(a) * sp, vy: sh.vy + Math.sin(a) * sp, life: 0.35, max: 0.35, color: col, size: 4, kind: 'spark', sector: e.sector });
+            }
+            if (sh.id === s.playerShipId) this.shake = Math.max(this.shake, 5);
+          }
         }
       }
     }
-    if (this.particles.length > 1500) this.particles.splice(0, this.particles.length - 1500);
+    // secondary blasts queued by chain / capital explosions
+    for (const b of this.pending) b.t -= dt;
+    for (const b of this.pending.filter(b => b.t <= 0)) {
+      if (b.sector !== sector) continue;
+      this.blast(b.x, b.y, b.size, b.sector);
+      if (b.reactor != null) {
+        // a capital ship's reactor: blue-white shockwaves on top of the final fireball
+        const { x, y, size: sz } = b;
+        this.emit({ x, y, vx: 0, vy: 0, life: 1.6, max: 1.6, color: b.reactor, size: sz * 1.2, kind: 'ring', grow: 6, sector });
+        this.emit({ x, y, vx: 0, vy: 0, life: 1.1, max: 1.1, color: 0xffffff, size: sz * 0.8, kind: 'ring', grow: 8, sector });
+        this.emit({ x, y, vx: 0, vy: 0, life: 1.2, max: 1.2, color: b.reactor, size: sz * 3.5, kind: 'glow', grow: 0.4, sector });
+        this.shakeAt(x, y, 26);
+      } else this.shakeAt(b.x, b.y, b.size / 6);
+    }
+    this.pending = this.pending.filter(b => b.t > 0);
+    if (this.particles.length > 1800) this.particles.splice(0, this.particles.length - 1800);
+  }
+
+  /** Delayed secondary explosions (chain reactions on frigates and battleships). */
+  private pending: { t: number; x: number; y: number; size: number; sector: number; reactor?: number }[] = [];
+  /** Camera shake in world units, decaying each frame. */
+  private shake = 0;
+  private shakeAt(x: number, y: number, amount: number) {
+    const d = Math.hypot(x - this.cam.x, y - this.cam.y);
+    if (d < 1800) this.shake = Math.max(this.shake, amount * (1 - d / 1800));
+  }
+
+  /** One fireball: flash, fire, shockwave ring, sparks and smoke. */
+  private blast(x: number, y: number, sz: number, sector: number, opts: { flash?: number; ring?: number; sparks?: number; smoke?: number; sparkCols?: number[]; smokeCol?: number; fire?: number } = {}) {
+    const { flash = 1, ring = 0xffd27a, sparks = 1, smoke = 1, sparkCols = EXPLOSION_FIRE, smokeCol = 0x6a6460, fire = 0xff8a3d } = opts;
+    this.emit({ x, y, vx: 0, vy: 0, life: 0.35, max: 0.35, color: 0xffffff, size: sz * 3 * flash, kind: 'glow', grow: 0.6, sector });
+    this.emit({ x, y, vx: 0, vy: 0, life: 0.9, max: 0.9, color: fire, size: sz * 2.2, kind: 'glow', grow: 0.8, sector });
+    this.emit({ x, y, vx: 0, vy: 0, life: 0.7, max: 0.7, color: ring, size: sz * 1.2, kind: 'ring', grow: 4, sector });
+    for (let i = 0; i < (24 + sz) * sparks; i++) {
+      const a = Math.random() * Math.PI * 2, sp = Math.random() * (80 + sz * 8);
+      this.emit({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 0.5 + Math.random() * 0.9, max: 1.4, color: sparkCols[i % sparkCols.length], size: 3 + Math.random() * sz * 0.35, kind: 'spark', sector });
+    }
+    for (let i = 0; i < (6 + sz / 3) * smoke; i++) {
+      const a = Math.random() * Math.PI * 2, sp = Math.random() * (20 + sz * 2);
+      this.emit({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 1.5 + Math.random() * 1.2, max: 2.7, color: smokeCol, size: sz * 0.6, kind: 'smoke', grow: 2, sector });
+    }
+  }
+
+  /** A ship's death, styled by its hull class (SHIP_FX[cls].boom). */
+  private explode(x: number, y: number, sz: number, sector: number, style: BoomStyle, cls?: ShipClass) {
+    const rnd = (r: number) => (Math.random() - 0.5) * 2 * r;
+    switch (style) {
+      case 'pop': // fighter: one quick white-hot flash, little smoke
+        this.blast(x, y, sz, sector, { flash: 1.3, ring: 0xffffff, sparks: 0.7, smoke: 0.4, sparkCols: [0xffffff, 0xfff0c0, 0x9fe8ff] });
+        break;
+      case 'rocky': // miner: dirty brown smoke and ore-coloured chunks from the hoppers
+        this.blast(x, y, sz, sector, { smoke: 1.8, smokeCol: 0x6e5a44, sparkCols: [0xb08060, 0xffa64d, 0x9aa7b8, 0xffd27a] });
+        for (let i = 0; i < 14; i++) {
+          const a = Math.random() * Math.PI * 2, sp = 30 + Math.random() * 90;
+          this.emit({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 2 + Math.random(), max: 3, color: 0x8a6a4a, size: 4 + Math.random() * 4, kind: 'smoke', grow: 0.3, sector });
+        }
+        break;
+      case 'cargo': // freighter: the hold bursts in every colour of trade goods, then cooks off
+        this.blast(x, y, sz, sector, { smoke: 1.4, sparks: 1.3, sparkCols: [0xb08060, 0xaee6ff, 0xffe28a, 0xc78bff, 0x7dffb0, 0x6fd3ff, 0xffd27a] });
+        for (let i = 0; i < 3; i++) this.pending.push({ t: 0.35 + i * 0.25, x: x + rnd(sz), y: y + rnd(sz), size: sz * 0.4, sector });
+        break;
+      case 'chain': // frigate: magazines go one after another
+        this.blast(x, y, sz, sector);
+        for (let i = 0; i < 3; i++) this.pending.push({ t: 0.3 + i * 0.3, x: x + rnd(sz * 0.9), y: y + rnd(sz * 0.9), size: sz * 0.6, sector });
+        this.shakeAt(x, y, 8);
+        break;
+      case 'capital': { // battleship: a rolling chain down the hull, then the reactor lets go
+        const plume = cls ? SHIP_FX[cls].plume : 0xbff4ff;
+        this.blast(x, y, sz * 0.5, sector, { sparks: 0.6 });
+        for (let i = 0; i < 7; i++) this.pending.push({ t: 0.15 + i * 0.25, x: x + rnd(sz), y: y + rnd(sz * 0.5), size: sz * (0.35 + Math.random() * 0.2), sector });
+        this.pending.push({ t: 2, x, y, size: sz * 1.4, sector, reactor: plume });
+        this.shakeAt(x, y, 10);
+        break;
+      }
+      default:
+        this.blast(x, y, sz, sector);
+    }
   }
 
   selPos(s: GameState, sel: NonNullable<Selection>): { x: number; y: number; r: number; sector: number } | null {
@@ -619,7 +729,7 @@ export class Renderer {
     return root;
   }
 
-  reset() { this.builtSector = -1; this.particles = []; this.shieldFlash.clear(); this.history = []; this.remoteT = null; }
+  reset() { this.builtSector = -1; this.particles = []; this.pending = []; this.shake = 0; this.shieldFlash.clear(); this.history = []; this.remoteT = null; }
 }
 
 function shade(c: number, f: number) {

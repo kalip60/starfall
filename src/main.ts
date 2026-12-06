@@ -274,7 +274,7 @@ async function main() {
       thrust: running && aps && aps.dockedAt == null ? aps.thrust : 0,
       speed: aps && aps.dockedAt == null ? Math.hypot(aps.vx, aps.vy) : 0,
       beam: running && !!aps && (aps.miningId != null || aps.salvageId != null),
-      sector: r.viewSector, inGame: true,
+      sector: r.viewSector, inGame: true, cls: aps?.cls,
       danger: !!aps && s.ships.some(o => o.sector === aps.sector && o.dockedAt == null && hostile(s, 'player', o.faction) && dist(o.x, o.y, aps.x, aps.y) < 1600),
     });
 

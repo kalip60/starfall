@@ -157,9 +157,11 @@ function buildShips(s: GameState, st: OwnStation, dt: number) {
   st.buildTimer = SHIP_EVERY * rand(0.8, 1.2);
   const f = st.faction;
   if (fleetSize(s, f) >= fleetCap(s, f)) return;
-  // more and bigger ships while enemies are about; frigates once the treasury is deep
+  // more and bigger ships while enemies are about; frigates once the treasury is deep, and now and then a
+  // battleship for a faction swimming in credits
   const rich = funds(s, f);
-  const cls: ShipClass = rich > 150000 && Math.random() < 0.35 ? 'frigate' : Math.random() < 0.55 ? 'corvette' : 'fighter';
+  const cls: ShipClass = rich > 600000 && Math.random() < 0.12 ? 'battleship'
+    : rich > 150000 && Math.random() < 0.35 ? 'frigate' : Math.random() < 0.55 ? 'corvette' : 'fighter';
   const c = assemblyCost(cls), mats = c.mats;
   if (funds(s, f) < c.credits + RESERVE / 2) return;
   if (!canBuildShip(st, cls)) {
@@ -174,5 +176,5 @@ function buildShips(s: GameState, st: OwnStation, dt: number) {
   ship.home = st.id; ship.dockedAt = st.id; ship.npcSkill += 10;
   ship.ai = { mode: 'docked', timer: 2, decide: 0 };
   s.ships.push(ship);
-  if (cls === 'frigate') log(s, `${st.name} launched the ${FACTIONS[f].short} frigate ${ship.name}${hostile(s, 'player', f) ? ' — hostile to you' : ''}.`, 'event');
+  if (cls === 'frigate' || cls === 'battleship') log(s, `${st.name} launched the ${FACTIONS[f].short} ${SHIP_CLASSES[cls].name.toLowerCase()} ${ship.name}${hostile(s, 'player', f) ? ' — hostile to you' : ''}.`, 'event');
 }
