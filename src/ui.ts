@@ -254,7 +254,7 @@ function renderTarget(c: Ctl): string {
       ${hullRow}
       <table style="margin-top:6px"><tr><th>Good</th><th class="num">Stock</th><th class="num">Sells</th><th class="num">Buys</th></tr>${rows}</table>
       ${def.shipyard ? '<p class="good">Shipyard: ships, modules & weapons for sale.</p>' : ''}
-      ${!hostileTo && attack ? `<p class="${firing ? 'bad' : 'dim'}">${firing ? 'Weapons free: your shots land on this station.' : 'Your shots pass it by unless you open fire.'} Attacking it turns the ${FACTIONS[st.faction].name} against you.</p>` : ''}
+      ${!hostileTo && attack ? `<p class="${firing ? 'bad' : 'dim'}">${firing ? 'Weapons free: your shots land on this station wherever you aim.' : 'Aim at it and fire (or click it again) to attack it.'} Attacking it turns the ${FACTIONS[st.faction].name} against you.</p>` : ''}
       <div class="actions">${ps && !hostileTo ? `<button data-act="ap-dock" data-arg="${st.id}">Autopilot: dock</button>` : ''}${attack}<button data-act="desel">Clear</button></div>`;
   }
   if (sel.kind === 'asteroid') {

@@ -27,6 +27,8 @@ export interface Input {
   aim?: { x: number; y: number } | null;
   /** Selected ship: guns lead it and missiles home on it. */
   targetId?: number | null;
+  /** Station under the cursor (or one you opened fire on): shots that land on it count, even on a friendly one. */
+  atStation?: number | null;
 }
 export type Fx =
   | { kind: 'explosion'; sector: number; x: number; y: number; size: number; cls?: ShipClass }
@@ -1301,7 +1303,7 @@ export function step(s: GameState, dt: number, input: Input, others?: Map<number
             if (sol.inCone) aim = sol.angle;
           }
           // a selected station takes the shots that land on it, friend or foe
-          fire(s, ship, st, tgt?.id ?? null, aim, stationById(s, input.targetId)?.id);
+          fire(s, ship, st, tgt?.id ?? null, aim, input.atStation ?? undefined);
         }
         if (input.use) {
           const w = s.wrecks.find(w => w.sector === ship.sector && dist(ship.x, ship.y, w.x, w.y) < 190);

@@ -45,6 +45,7 @@ function cleanInput(i: any): Input {
     thrust: num(i.thrust, -1, 1), strafe: num(i.strafe, -1, 1), brake: !!i.brake, fire: !!i.fire, use: !!i.use,
     aim: i.aim && typeof i.aim === 'object' ? { x: num(i.aim.x, -1e5, 1e5), y: num(i.aim.y, -1e5, 1e5) } : null,
     targetId: typeof i.targetId === 'number' ? i.targetId : null,
+    atStation: typeof i.atStation === 'number' ? i.atStation : null,
   };
 }
 const newCode = () => Array.from({ length: 4 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.floor(Math.random() * 24)]).join('');

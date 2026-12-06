@@ -1,5 +1,5 @@
 import { BackgroundId, SHIP_CLASSES } from './data';
-import { stationSize } from './stations';
+import { cellAtPoint, cellPos, isModular } from './stations';
 import { Renderer } from './render';
 import { loadGame, saveGame, Slot } from './save';
 import { audio } from './audio';
@@ -138,7 +138,8 @@ async function main() {
       const d = dist(w.x, w.y, x, y) - rad; if (d < tol && d < bd) { bd = d; best = { kind, id }; }
     };
     for (const sh of s.ships) if (sh.sector === sec && sh.dockedAt == null && sh.id !== s.playerShipId) consider('ship', sh.id, sh.x, sh.y, SHIP_CLASSES[sh.cls].size);
-    for (const st of s.stations) if (st.sector === sec) consider('station', st.id, st.x, st.y, stationSize(st));
+    // stations are picked by their modules, so a ship flying past one stays clickable
+    for (const st of s.stations) if (st.sector === sec && isModular(st)) for (const c of st.own.cells) { const p = cellPos(st, c); consider('station', st.id, p.x, p.y, 30); }
     for (const a of s.asteroids) if (a.sector === sec) consider('asteroid', a.id, a.x, a.y, 10 + Math.sqrt(a.amount) * 1.5);
     for (const wr of s.wrecks) if (wr.sector === sec) consider('wreck', wr.id, wr.x, wr.y, 25);
     for (const g of s.sectors[sec].gates) consider('gate', g.id, g.x, g.y, 60);
@@ -148,7 +149,9 @@ async function main() {
       // clicking empty space keeps the current target so you don't lose it every shot.
       const pickedShip = picked?.kind === 'ship' ? s.ships.find(o => o.id === picked.id) : undefined;
       const pickedSt = picked?.kind === 'station' ? s.stations.find(o => o.id === picked.id) : undefined;
-      const foe = pickedShip ? hostile(s, 'player', pickedShip.faction) : pickedSt ? hostile(s, 'player', pickedSt.faction) || ctl.fireAt === pickedSt.id : false;
+      // a friendly station: the first click selects it, clicking it again opens fire
+      const again = !!pickedSt && ctl.sel?.kind === 'station' && ctl.sel.id === pickedSt.id;
+      const foe = pickedShip ? hostile(s, 'player', pickedShip.faction) : pickedSt ? hostile(s, 'player', pickedSt.faction) || ctl.fireAt === pickedSt.id || again : false;
       const friendly = !!picked && (picked.kind === 'ship' || picked.kind === 'station' ? !foe : true);
       if (picked) ctl.sel = picked;
       mouseFire = !friendly;
@@ -164,6 +167,13 @@ async function main() {
   let mouseInWindow = false;
   window.addEventListener('mousemove', () => { mouseInWindow = true; }, { once: true });
   document.documentElement.addEventListener('mouseleave', () => { mouseInWindow = false; });
+  /** The station whose module is under the mouse cursor, in the system on screen. */
+  function stationUnderCursor(s: GameState): number | null {
+    if (!mouseInWindow) return null;
+    const w = r.screenToWorld(mouse.x, mouse.y);
+    for (const st of s.stations) if (st.sector === r.viewSector && isModular(st) && cellAtPoint(st, w.x, w.y)) return st.id;
+    return null;
+  }
   document.documentElement.addEventListener('mouseenter', () => { mouseInWindow = true; });
   canvas.style.cursor = 'crosshair';
   document.getElementById('minimap')!.addEventListener('click', () => { ctl.modal = 'map'; ctl.mapSel = r.viewSector; refresh(); });
@@ -223,11 +233,12 @@ async function main() {
       brake: keys.has('x'),
       fire: keys.has(' ') || mouseFire, use: keys.has('r'),
       aim: null,
-      // a friendly station you opened fire on takes your shots (hostile ones always do)
-      targetId: ctl.sel?.kind === 'ship' || (ctl.sel?.kind === 'station' && ctl.fireAt === ctl.sel.id) ? ctl.sel.id : null,
+      targetId: ctl.sel?.kind === 'ship' ? ctl.sel.id : null,
+      // shots land on the station you aim at (hostile ones take every shot that reaches them anyway)
+      atStation: stationUnderCursor(s) ?? (ctl.sel?.kind === 'station' && ctl.fireAt === ctl.sel.id ? ctl.sel.id : null),
     };
     // firing with no ship targeted locks onto the one the guns picked, so the lead marker shows
-    if (input.fire && !ctl.modal && ps && ps.dockedAt == null && input.targetId == null) {
+    if (input.fire && !ctl.modal && ps && ps.dockedAt == null && input.targetId == null && input.atStation == null) {
       const t = aimTarget(s, ps, null);
       if (t) { ctl.sel = { kind: 'ship', id: t.id }; input.targetId = t.id; }
     }
