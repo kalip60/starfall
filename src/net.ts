@@ -4,15 +4,28 @@ import { Link, OPEN } from './link';
 import { BACKGROUNDS, BackgroundId, FIRST_NAMES, LAST_NAMES } from './data';
 import { gameAction } from './actions';
 import { asPilot, charById, Fx, fxQueue, Input, playerChar, shipById, spawnCaptain } from './sim';
-import { GameState, log, Pilot, pick } from './state';
+import { GameState, log, Pilot, pick, Projectile, Ship } from './state';
 import { NetView, toast } from './ui';
 
-/** Snapshot rate. Ships move at ~30 Hz on the host; guests interpolate between snapshots. */
+/**
+ * Snapshot rate. Ships move at ~30 Hz on the host; guests draw slightly in the past and interpolate between
+ * snapshots. Most snapshots carry only ship motion (a few KB); bulkier state goes out on slower timers, because
+ * the data channel is reliable and ordered: a big message that loses a packet holds up everything behind it.
+ */
 const SNAP_DT = 1 / 20;
-/** Everything else in the world (stations, asteroids, wrecks, sectors) is refreshed this often. */
-const FULL_DT = 1;
+/** Whole ship records (cargo, orders, ...), characters, missions and stats are refreshed this often. */
+const SLOW_DT = 0.5;
+/** Everything else in the world (stations, asteroids, wrecks, sectors) is refreshed this often, or right after an action. */
+const FULL_DT = 3;
 /** Peer number used on the wire for the host's own captain. */
 const HOST_PEER = 0;
+
+/** Ship motion on the wire: id, sector, x, y, vx, vy, angle, thrust, hull, shield, dockedAt, miningId, salvageId, autopilot, turret angles. */
+type Motion = [number, number, number, number, number, number, number, number, number, number, number | null, number | null, number | null, 0 | 1, number[] | 0];
+/** Projectile on the wire: sector, x, y, vx, vy, weapon. */
+type WireShot = [number, number, number, number, number, Projectile['weapon']];
+const r1 = (v: number) => Math.round(v * 10) / 10;
+const r3 = (v: number) => Math.round(v * 1000) / 1000;
 
 type GuestMsg =
   | { t: 'hello'; name: string; bg: BackgroundId }
@@ -20,7 +33,8 @@ type GuestMsg =
   | { t: 'act'; a: string; arg: string; x: string };
 type HostMsg =
   | { t: 'full'; s: GameState; fx: Fx[] }
-  | { t: 'dyn'; d: Partial<GameState>; fx: Fx[] }
+  /** d: plain fields to merge; mo: motion of every ship (ships missing from it are gone); nw: whole records of ships new since the last slow update; pr: projectiles. */
+  | { t: 'dyn'; d: Partial<GameState>; mo?: Motion[]; nw?: Ship[]; pr?: WireShot[]; fx: Fx[] }
   | { t: 'toast'; m: string; kind?: 'error' | 'info' };
 
 const ZERO: Input = { thrust: 0, strafe: 0, brake: false, fire: false, use: false, aim: null, targetId: null };
@@ -42,8 +56,8 @@ export interface NetHooks {
   onJoined(s: GameState): void;
   /** Guest: the session ended (host left, or the connection dropped). */
   onLeft(reason: string): void;
-  /** Guest: a snapshot is about to replace ship positions (for render interpolation). */
-  beforeSnapshot(s: GameState): void;
+  /** Guest: a snapshot was applied (for render interpolation). */
+  afterSnapshot(s: GameState): void;
   changed(): void;
 }
 
@@ -57,8 +71,12 @@ export class Net {
   private fx: Fx[] = [];
   private snapT = 0;
   private fullT = 0;
+  private slowT = 0;
   private fullDue = false;
   private logKey = '';
+  private missionsKey = '';
+  /** Ships guests have whole records of; others travel whole in the next snapshot. */
+  private known = new Set<number>();
 
   host() {
     const s = this.hooks.getState(); if (!s || this.ws) return;
@@ -192,24 +210,39 @@ export class Net {
   hostFrame(s: GameState, dt: number, events: Fx[]) {
     if (this.view.role !== 'host') return;
     if (s.pilots?.some(p => p.online)) this.fx.push(...events);
-    this.snapT -= dt; this.fullT -= dt;
+    this.snapT -= dt; this.fullT -= dt; this.slowT -= dt;
     if (this.snapT > 0) return;
-    this.snapT = SNAP_DT;
+    // keep the cadence even: carry the overshoot instead of restarting the timer
+    this.snapT = Math.max(0, this.snapT + SNAP_DT);
     if (!s.pilots?.some(p => p.online)) { this.fx = []; return; }
     const pilots = this.wirePilots(s);
     const fx = this.fx.splice(0, 200); this.fx = [];
     if (this.fullDue || this.fullT <= 0) {
-      this.fullDue = false; this.fullT = FULL_DT;
+      this.fullDue = false; this.fullT = FULL_DT; this.slowT = SLOW_DT;
+      this.known = new Set(s.ships.map(sh => sh.id));
+      this.missionsKey = JSON.stringify(s.missions);
       this.sendTo('*', { t: 'full', s: { ...s, pilots }, fx });
       return;
     }
     const last = s.log[s.log.length - 1], key = last ? last.t + last.msg + s.log.length : '';
-    const d: Partial<GameState> = {
-      time: s.time, credits: s.credits, gameOver: s.gameOver, rep: s.rep, stats: s.stats,
-      ships: s.ships, projectiles: s.projectiles, chars: s.chars, pilots, missions: s.missions,
-    };
+    const d: Partial<GameState> = { time: s.time, credits: s.credits, gameOver: s.gameOver, pilots };
     if (key !== this.logKey) { this.logKey = key; d.log = s.log; }
-    this.sendTo('*', { t: 'dyn', d, fx });
+    const msg: HostMsg & { t: 'dyn' } = { t: 'dyn', d, fx, pr: s.projectiles.map(p => [p.sector, r1(p.x), r1(p.y), r1(p.vx), r1(p.vy), p.weapon]) };
+    if (this.slowT <= 0) {
+      this.slowT = SLOW_DT;
+      Object.assign(d, { ships: s.ships, chars: s.chars, rep: s.rep, stats: s.stats });
+      const mk = JSON.stringify(s.missions);
+      if (mk !== this.missionsKey) { this.missionsKey = mk; d.missions = s.missions; }
+      this.known = new Set(s.ships.map(sh => sh.id));
+    } else {
+      msg.mo = s.ships.map(sh => [
+        sh.id, sh.sector, r1(sh.x), r1(sh.y), r1(sh.vx), r1(sh.vy), r3(sh.angle), sh.thrust, r1(sh.hull), r1(sh.shield),
+        sh.dockedAt, sh.miningId, sh.salvageId, sh.autopilot ? 1 : 0, sh.turrets ? sh.turrets.map(t => r3(t.a)) : 0,
+      ]);
+      const nw = s.ships.filter(sh => !this.known.has(sh.id));
+      if (nw.length) { msg.nw = nw; for (const sh of nw) this.known.add(sh.id); }
+    }
+    this.sendTo('*', msg);
   }
 
   /** Host changed something guests should see straight away (a purchase, say). */
@@ -224,8 +257,12 @@ export class Net {
   // ================= guest =================
   private myPeer = -1;
   private game: GameState | null = null;
-  private lastSnap = 0;
-  /** Measured seconds between snapshots. */
+  /** Host sim time minus local clock (seconds), tracked from the least-delayed snapshots. */
+  private offset: number | null = null;
+  /** How much later than the best case snapshots tend to arrive (seconds). */
+  private jitter = 0.02;
+  private lastHostT = 0;
+  /** Measured host seconds between snapshots. */
   interval = SNAP_DT;
   private sentAt = 0;
 
@@ -235,7 +272,7 @@ export class Net {
     if (this.ws) return;
     const ws = this.ws = new Link(code, 'guest');
     this.view = { ...this.view, role: 'connecting', code, players: [] };
-    this.game = null;
+    this.game = null; this.offset = null; this.jitter = 0.02; this.lastHostT = 0; this.interval = SNAP_DT;
     let reason = 'Could not connect to that session.';
     ws.onmessage = e => {
       const raw = String(e.data);
@@ -264,26 +301,55 @@ export class Net {
 
   private guestMessage(m: HostMsg) {
     if (m.t === 'toast') { toast(m.m, m.kind); return; }
-    const now = performance.now() / 1000;
-    if (this.game) {
-      this.hooks.beforeSnapshot(this.game);
-      if (this.lastSnap) this.interval = Math.max(0.02, Math.min(0.25, this.interval * 0.8 + (now - this.lastSnap) * 0.2));
-    }
-    this.lastSnap = now;
     const fresh = !this.game;
     if (m.t === 'full') { if (this.game) Object.assign(this.game, m.s); else this.game = m.s; }
-    else if (this.game) Object.assign(this.game, m.d);
+    else if (this.game) this.applyDyn(this.game, m);
     else return;
     const s = this.game;
     const me = s.pilots?.find(p => p.peer === this.myPeer);
     if (me) { s.playerCharId = me.charId; s.playerShipId = me.shipId; }
     this.view.players = (s.pilots ?? []).filter(p => p.online && p.peer !== this.myPeer).map(p => p.name);
     fxQueue.push(...m.fx);
+    this.trackClock(s.time);
     if (fresh) { this.view.role = 'guest'; this.hooks.onJoined(s); }
+    this.hooks.afterSnapshot(s);
   }
 
-  /** Guest: 0..1 between the previous snapshot and the latest one, for rendering. */
-  alpha() { return Math.min(1, (performance.now() / 1000 - this.lastSnap) / this.interval); }
+  private applyDyn(g: GameState, m: HostMsg & { t: 'dyn' }) {
+    Object.assign(g, m.d);
+    if (m.pr) g.projectiles = m.pr.map(([sector, x, y, vx, vy, weapon]) =>
+      ({ sector, x, y, vx, vy, weapon, dmg: 0, life: 1, owner: -1, faction: 'syndicate', target: null }) as Projectile);
+    if (!m.mo) return;
+    const byId = new Map(g.ships.map(sh => [sh.id, sh]));
+    for (const sh of m.nw ?? []) byId.set(sh.id, sh);
+    const ships: Ship[] = [];
+    for (const [id, sector, x, y, vx, vy, angle, thrust, hull, shield, dockedAt, miningId, salvageId, ap, tur] of m.mo) {
+      const sh = byId.get(id);
+      if (!sh) continue; // a record we missed; the next slow update brings it
+      Object.assign(sh, { sector, x, y, vx, vy, angle, thrust, hull, shield, dockedAt, miningId, salvageId, autopilot: !!ap });
+      if (tur) sh.turrets = tur.map((a, i) => ({ a, cd: sh.turrets?.[i]?.cd ?? 0 }));
+      ships.push(sh);
+    }
+    g.ships = ships;
+  }
+
+  private trackClock(hostT: number) {
+    const now = performance.now() / 1000, sample = hostT - now;
+    if (this.offset == null || Math.abs(sample - this.offset) > 2) { this.offset = sample; this.lastHostT = hostT; return; }
+    const step = hostT - this.lastHostT; this.lastHostT = hostT;
+    if (step > 0 && step < 0.5) this.interval = this.interval * 0.9 + step * 0.1;
+    // the earliest arrivals show the true offset; later ones are just delayed. Rise fast, sink slowly (clock drift).
+    const late = this.offset - sample;
+    this.offset = late < 0 ? this.offset + (sample - this.offset) * 0.5 : this.offset - late * 0.02;
+    this.jitter = this.jitter * 0.95 + Math.max(0, late) * 0.05;
+  }
+
+  /** Guest: the host sim time to draw now, a little behind the newest snapshot so there is one either side. */
+  renderTime() {
+    if (this.offset == null) return this.game?.time ?? 0;
+    const delay = Math.max(0.06, Math.min(0.3, this.interval + this.jitter * 2.5 + 0.01));
+    return performance.now() / 1000 + this.offset - delay;
+  }
 
   sendInput(i: Input) {
     const now = performance.now();

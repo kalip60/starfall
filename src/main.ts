@@ -57,7 +57,7 @@ async function main() {
     getState: () => ctl.s,
     onJoined(s) { ctl.s = s; ctl.sel = null; ctl.modal = null; r.reset(); toast(`Joined co-op session ${net.view.code}.`, 'info'); refresh(); },
     onLeft(reason) { ctl.s = null; ctl.sel = null; ctl.modal = 'title'; toast(reason); refresh(); },
-    beforeSnapshot(s) { r.snapshot(s); },
+    afterSnapshot(s) { r.record(s); },
     changed: () => refresh(),
   });
   const joinParam = new URLSearchParams(location.search).get('join');
@@ -265,7 +265,8 @@ async function main() {
       danger: !!aps && s.ships.some(o => o.sector === aps.sector && o.dockedAt == null && hostile(s, 'player', o.faction) && dist(o.x, o.y, aps.x, aps.y) < 1600),
     });
 
-    r.render(s, dt, ctl.sel, r.screenToWorld(mouse.x, mouse.y), events, guest ? net.alpha() : !s.gameOver ? acc / SIM_DT : 1, guest ? net.interval : SIM_DT);
+    r.setRemoteTime(guest ? net.renderTime() : null);
+    r.render(s, dt, ctl.sel, r.screenToWorld(mouse.x, mouse.y), events, guest || s.gameOver ? 1 : acc / SIM_DT, SIM_DT);
     uiTimer -= dt;
     if (uiTimer <= 0) { uiTimer = 0.2; renderHUD(ctl); renderModal(ctl); renderMinimap(ctl); }
   });

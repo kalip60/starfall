@@ -79,8 +79,53 @@ export class Renderer {
     this.prevPose.clear();
     for (const sh of s.ships) this.prevPose.set(sh.id, { x: sh.x, y: sh.y, a: sh.angle, sector: sh.sector });
   }
+  /**
+   * Co-op guest: ship poses from recent host snapshots, stamped with host sim time. Guests draw the world a little
+   * in the past (remoteT) so there is nearly always a snapshot on each side to blend between, which hides network
+   * jitter instead of showing it as stutter.
+   */
+  private history: { t: number; poses: Map<number, { x: number; y: number; vx: number; vy: number; a: number; sector: number }> }[] = [];
+  /** Host sim time a guest is drawing, or null when drawing the local sim (single player / host). */
+  private remoteT: number | null = null;
+  /** Guest: a snapshot arrived. */
+  record(s: GameState) {
+    const poses = new Map<number, { x: number; y: number; vx: number; vy: number; a: number; sector: number }>();
+    for (const sh of s.ships) poses.set(sh.id, { x: sh.x, y: sh.y, vx: sh.vx, vy: sh.vy, a: sh.angle, sector: sh.sector });
+    const h = this.history, last = h[h.length - 1];
+    if (last && s.time <= last.t) {
+      if (s.time < last.t - 1) h.length = 0; // host time jumped back (a load): start over
+      else { last.poses = poses; return; }
+    }
+    h.push({ t: s.time, poses });
+    while (h.length > 2 && h[1].t < s.time - 1.5) h.shift();
+  }
+  setRemoteTime(t: number | null) { this.remoteT = t; }
+  private remotePose(sh: { id: number; x: number; y: number; angle: number; sector: number }) {
+    const h = this.history, T = this.remoteT!;
+    const fallback = { x: sh.x, y: sh.y, a: sh.angle };
+    if (!h.length) return fallback;
+    let i = h.length - 1;
+    while (i > 0 && h[i].t > T) i--;
+    const a = h[i].poses.get(sh.id), bSnap = h[i + 1], b = bSnap?.poses.get(sh.id);
+    if (!a) return b ? { x: b.x, y: b.y, a: b.a } : fallback;
+    if (!b || T <= h[i].t) {
+      // past the newest snapshot (it is late): coast along its velocity briefly rather than freeze
+      const e = Math.max(0, Math.min(0.12, T - h[i].t));
+      return { x: a.x + a.vx * e, y: a.y + a.vy * e, a: a.a };
+    }
+    if (a.sector !== b.sector || Math.abs(b.x - a.x) + Math.abs(b.y - a.y) > 600) return { x: b.x, y: b.y, a: b.a };
+    const k = Math.max(0, Math.min(1, (T - h[i].t) / (bSnap.t - h[i].t)));
+    let da = b.a - a.a; da = Math.atan2(Math.sin(da), Math.cos(da));
+    return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, a: a.a + da * k };
+  }
+  /** Seconds to rewind projectiles (from their latest known position) so they line up with the drawn ships. */
+  private projBack(s: GameState, simDt: number) {
+    if (this.remoteT == null) return (1 - this.alpha) * simDt;
+    return Math.max(-0.12, Math.min(0.5, s.time - this.remoteT));
+  }
   /** Interpolated render pose of a ship. */
   pose(sh: { id: number; x: number; y: number; angle: number; sector: number }) {
+    if (this.remoteT != null) return this.remotePose(sh);
     const p = this.prevPose.get(sh.id), k = this.alpha;
     if (!p || p.sector !== sh.sector || Math.abs(sh.x - p.x) + Math.abs(sh.y - p.y) > 400) return { x: sh.x, y: sh.y, a: sh.angle };
     let da = sh.angle - p.a; da = Math.atan2(Math.sin(da), Math.cos(da));
@@ -336,7 +381,7 @@ export class Renderer {
       if (p.sector !== sector) continue;
       const w = WEAPONS[p.weapon];
       const ang = Math.atan2(p.vy, p.vx);
-      const back = (1 - this.alpha) * simDt, px = p.x - p.vx * back, py = p.y - p.vy * back;
+      const back = this.projBack(s, simDt), px = p.x - p.vx * back, py = p.y - p.vy * back;
       if (p.weapon === 'missile') {
         const tr = this.fxPool.get(tex('fx_glow')); tr.position.set(px - Math.cos(ang) * 9, py - Math.sin(ang) * 9); tr.scale.set(0.3 + Math.random() * 0.1); tr.tint = 0xffb060;
         const m = this.fxPool.get(tex('fx_missile')); m.anchor.set(0.5); m.position.set(px, py); m.rotation = ang; m.blendMode = 'normal';
@@ -553,7 +598,7 @@ export class Renderer {
     return root;
   }
 
-  reset() { this.builtSector = -1; this.particles = []; this.shieldFlash.clear(); }
+  reset() { this.builtSector = -1; this.particles = []; this.shieldFlash.clear(); this.history = []; this.remoteT = null; }
 }
 
 function shade(c: number, f: number) {
