@@ -1,7 +1,7 @@
 import { Application, Container, Graphics, Sprite, Text, Texture } from 'pixi.js';
 import { FACTIONS, GOODS, SHIP_CLASSES, STATION_CELL, STATION_MODULES, STATION_TYPES, ShipClass, StationModuleId, TURRETS, WEAPONS } from './data';
 import { GameState, Ship, Station } from './state';
-import { isOwned, OwnStation, stationSize } from './stations';
+import { isModular, OwnStation, stationSize } from './stations';
 import { firingSolution, Fx, isOtherPilotShip, pilotName, playerChar, playerShip, shipStats } from './sim';
 import { ASTEROID_VARIANTS, lightMaps, loadAssets, PLANET_VARIANTS, tex, WRECK_VARIANTS } from './assets';
 import { LightRig } from './lighting';
@@ -552,7 +552,7 @@ export class Renderer {
   // ---------- player-built stations ----------
   /** Rebuild the station graphics in view when any layout changes, then animate turrets, drones and construction. */
   private updateOwnStations(s: GameState) {
-    const mine = s.stations.filter(st => st.sector === this.viewSector && isOwned(st)) as OwnStation[];
+    const mine = s.stations.filter(st => st.sector === this.viewSector && isModular(st)) as OwnStation[];
     const sig = mine.map(st => st.id + st.name + ':' + st.own.cells.map(c => `${c.x},${c.y},${c.mod},${c.built ? 1 : 0}${c.on ? 1 : 0}`).join(';')).join('|');
     if (sig !== this.ownSig) {
       this.ownSig = sig;
@@ -581,7 +581,7 @@ export class Renderer {
 
   private buildOwnStation(st: OwnStation): Container {
     const root = new Container(); root.position.set(st.x, st.y);
-    const col = FACTIONS.player.color, C = STATION_CELL;
+    const col = FACTIONS[st.faction].color, C = STATION_CELL;
     const at = (x: number, y: number) => st.own.cells.find(c => c.x === x && c.y === y);
     // struts between neighbouring modules
     const struts = new Graphics();
@@ -613,7 +613,7 @@ export class Renderer {
     const size = stationSize(st);
     const t = new Text({ text: st.name, style: { fill: col, fontSize: 17, fontFamily: 'Consolas, monospace', fontWeight: 'bold', dropShadow: { color: 0x000000, blur: 3, distance: 0, alpha: 1 } } });
     t.anchor.set(0.5); t.y = size + 30;
-    const t2 = new Text({ text: `Your station · ${st.own.cells.filter(c => c.built).length} modules`, style: { fill: 0x8899aa, fontSize: 13, fontFamily: 'Consolas, monospace' } });
+    const t2 = new Text({ text: `${st.faction === 'player' ? 'Your station' : `Modular station · ${FACTIONS[st.faction].short}`} · ${st.own.cells.filter(c => c.built).length} modules`, style: { fill: 0x8899aa, fontSize: 13, fontFamily: 'Consolas, monospace' } });
     t2.anchor.set(0.5); t2.y = size + 50;
     root.addChild(t, t2);
     return root;

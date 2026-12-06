@@ -56,6 +56,8 @@ export interface OwnedStation {
   fin: { inc: number; exp: number; lastInc: number; lastExp: number };
   /** Recent deliveries and sales, newest last. */
   hist?: StationTrade[];
+  /** Faction AI: seconds this station has waited on materials for its next ship. */
+  aiWait?: number;
 }
 export interface StationTrade { t: number; who: string; good: Good; qty: number; cr: number; dir: 'in' | 'out' }
 
@@ -82,7 +84,8 @@ export interface AIState {
   order?: boolean; qty?: number;
 }
 
-export type NpcRole = 'miner' | 'trader' | 'patrol' | 'pirate' | 'owned';
+/** warship: built by a faction's modular station; hunts that faction's enemies near home. */
+export type NpcRole = 'miner' | 'trader' | 'patrol' | 'pirate' | 'owned' | 'warship';
 
 export interface Ship {
   id: number; name: string; cls: ShipClass; faction: FactionId; role: NpcRole;
@@ -100,6 +103,8 @@ export interface Ship {
   turretTgt?: number | null; turretScan?: number;
   /** NPC gunners' current aim error (radians) and the game time it is re-rolled at. */
   aimErr?: number; aimErrUntil?: number;
+  /** Station that built this warship: it repairs there and guards it when there's nothing to hunt. */
+  home?: number;
 }
 
 export interface Projectile {
@@ -121,6 +126,9 @@ export interface Mission {
   good?: Good; dest?: number; sector?: number; target?: number; targetName?: string;
 }
 
+/** Treasury and planning timers of an NPC faction that builds its own modular stations and warships. */
+export interface FactionAI { credits: number; foundTimer: number; payTimer: number }
+
 /** A co-op guest's captain. The host's own captain is playerCharId / playerShipId. */
 export interface Pilot { peer: number; name: string; online: boolean; charId: number; shipId: number | null }
 
@@ -136,6 +144,8 @@ export interface GameState {
   missions: Mission[];
   /** Co-op guests (absent in single-player saves). */
   pilots?: Pilot[];
+  /** NPC faction treasuries, created on first use (so older saves pick them up). */
+  ai?: Partial<Record<FactionId, FactionAI>>;
 }
 
 // ---------- helpers ----------

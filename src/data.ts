@@ -136,7 +136,7 @@ export const STATION_TYPES: Record<StationType, StationTypeDef> = {
     passive: {}, shipyard: true,
   },
   custom: {
-    name: 'Player Station', size: 70, buys: [], sells: [], recipes: [], consumes: {}, passive: {},
+    name: 'Modular Station', size: 70, buys: [], sells: [], recipes: [], consumes: {}, passive: {},
   },
 };
 
