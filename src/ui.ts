@@ -14,10 +14,10 @@ import {
 import { cargoUsed, Character, dist, GameState, Mission, Ship, Station } from './state';
 import { GAME_ACTS } from './actions';
 import { activeMissions, deadlineText, MAX_ACTIVE, MISSION_KINDS, missionTarget, offersAt, progressText } from './missions';
-import { isOtherPilotShip, pilotName } from './sim';
+import { canBuildShip, inCoop, isOtherPilotShip, pilotName } from './sim';
 import { isOwned, ownedStations, stationDef } from './stations';
 import { orderSelect, pickRow, renderRoster, RosterFilter, toggleAll, toggleFilter } from './roster';
-import { foundCard, staffAssignButton, stationModal, stationPanel, stationRows, stationSummary, storageTab } from './stationUI';
+import { foundCard, shipMatsHtml, staffAssignButton, stationModal, stationPanel, stationRows, stationSummary, storageTab } from './stationUI';
 
 export type Modal = null | 'title' | 'dock' | 'char' | 'map' | 'missions' | 'saves' | 'help' | 'gameover' | 'station';
 
@@ -197,7 +197,7 @@ function renderTarget(c: Ctl): string {
   const s = c.s!; const ps = playerShip(s); const sel = c.sel;
   const here = (x: number, y: number, sec: number) => ps && ps.sector === sec ? `${fmt(dist(ps.x, ps.y, x, y))} m` : s.sectors[sec].name;
   if (!sel) {
-    if (!ps) return `<h3>Status</h3><p class="warn">You have no ship.</p><button data-act="modal" data-arg="dock">Open station menu</button>`;
+    if (!ps) return `<h3>Status</h3><p class="warn">You have no ship.</p>${inCoop(s) ? '<button class="primary" data-act="respawn">Respawn in a fighter [E]</button> ' : ''}<button data-act="modal" data-arg="dock">Open station menu</button>`;
     const st = shipStats(s, ps);
     return `<h3>Your ship</h3>${shipDetail(s, ps)}
       <div class="dim" style="margin-top:6px">Speed ${Math.round(st.speed)} · Mining ${st.mining.toFixed(1)}/s · Weapon ${WEAPONS[ps.weapon].name}</div>
@@ -592,8 +592,9 @@ function dockScreen(c: Ctl) {
   } else if (c.dockTab === 'contracts') {
     body = contractsTab(s, st);
   } else if (c.dockTab === 'shipyard') {
-    body = `<h3>Ships for sale</h3><table><tr><th>Class</th><th class="num">Hull</th><th class="num">Shield</th><th class="num">Speed</th><th class="num">Cargo</th><th class="num">Mining</th><th class="num">Crew</th><th class="num">Price</th><th></th></tr>
-      ${(Object.keys(SHIP_CLASSES) as ShipClass[]).map(k => { const d = SHIP_CLASSES[k]; return `<tr><td><b>${d.name}</b><br><span class="dim">${d.desc}</span></td><td class="num">${d.hull}</td><td class="num">${d.shield}</td><td class="num">${d.speed}</td><td class="num">${d.cargo}</td><td class="num">${d.mining || '—'}</td><td class="num">${d.crewMax}</td><td class="num">${fmt(d.price)}</td><td><button data-act="buyship" data-arg="${k}" ${s.credits >= d.price ? '' : 'disabled'}>Buy</button></td></tr>`; }).join('')}</table>`;
+    body = `<h3>Ships for sale</h3><table><tr><th>Class</th><th class="num">Hull</th><th class="num">Shield</th><th class="num">Speed</th><th class="num">Cargo</th><th class="num">Mining</th><th class="num">Crew</th><th>Materials in yard</th><th class="num">Price</th><th></th></tr>
+      ${(Object.keys(SHIP_CLASSES) as ShipClass[]).map(k => { const d = SHIP_CLASSES[k]; return `<tr><td><b>${d.name}</b><br><span class="dim">${d.desc}</span></td><td class="num">${d.hull}</td><td class="num">${d.shield}</td><td class="num">${d.speed}</td><td class="num">${d.cargo}</td><td class="num">${d.mining || '—'}</td><td class="num">${d.crewMax}</td><td>${shipMatsHtml(st, k)}</td><td class="num">${fmt(d.price)}</td><td><button data-act="buyship" data-arg="${k}" ${s.credits >= d.price && canBuildShip(st, k) ? '' : 'disabled'}>Buy</button></td></tr>`; }).join('')}</table>
+      <p class="dim">A ship can only be bought once the yard has every material to build it in stock. New ships come with a captain.</p>`;
     if (ps) {
       body += `<div class="cols" style="margin-top:10px"><div><h3>Modules for ${esc(ps.name)}</h3>
         ${(Object.keys(MODULES) as ModuleId[]).map(m => { const lvl = ps.modules[m]; const price = MODULES[m].basePrice * (lvl + 1); return `<div class="row card"><span>${MODULES[m].name} <b>Mk${lvl + 1}</b><br><span class="dim">${MODULES[m].desc}</span></span>${lvl < MAX_MODULE_LEVEL ? `<button data-act="module" data-arg="${m}" ${s.credits >= price ? '' : 'disabled'}>Upgrade ${fmt(price)} cr</button>` : '<span class="dim">MAX</span>'}</div>`; }).join('')}
@@ -627,7 +628,8 @@ function dockScreen(c: Ctl) {
   }
   return `${head(`${esc(st.name)} <span class="dim" style="font-size:13px">${def.name} · ${FACTIONS[st.faction].name} · ${s.sectors[st.sector].name}</span>`)}
     <div class="row"><div class="tabs">${tabs.map(t => `<button data-act="tab" data-arg="${t}" class="${c.dockTab === t ? 'on' : ''}">${own && t === 'market' ? 'Storage' : t[0].toUpperCase() + t.slice(1)}${t === 'contracts' && nOffers ? ` (${nOffers})` : ''}</button>`).join('')}</div>
-    <div><span class="credits warn">${fmt(s.credits)} cr</span> ${ps ? '<button class="primary" data-act="undock">Undock [E]</button>' : ''}</div></div>
+    <div><span class="credits warn">${fmt(s.credits)} cr</span> ${ps ? '<button class="primary" data-act="undock">Undock [E]</button>' : inCoop(s) ? '<button class="primary" data-act="respawn">Respawn in a fighter [E]</button>' : ''}</div></div>
+    ${!ps && inCoop(s) ? '<p class="warn">Your ship is gone. Respawn in a free fighter to get back to your crewmates, or buy or board a ship here.</p>' : ''}
     ${body}`;
 }
 
@@ -742,6 +744,7 @@ export function bindUI(c: Ctl, refresh: () => void) {
         break;
       }
       case 'map-obj': { const [kind, id] = arg.split(':'); c.sel = { kind: kind as 'station' | 'wreck', id: +id }; break; }
+      case 'respawn': c.modal = null; c.act('respawn', ''); break;
       case 'mp-host': c.hostCoop(); break;
       case 'mp-stop': c.stopCoop(); break;
       case 'mp-join': c.joinCoop(c.net.joinCode); break;

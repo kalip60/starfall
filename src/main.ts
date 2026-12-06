@@ -3,7 +3,7 @@ import { stationSize } from './stations';
 import { Renderer } from './render';
 import { loadGame, saveGame, Slot } from './save';
 import { audio } from './audio';
-import { aimTarget, fxQueue, hostile, Input, playerChar, playerShip, step, tryDock } from './sim';
+import { aimTarget, fxQueue, hostile, inCoop, Input, playerChar, playerShip, step, tryDock } from './sim';
 import { dist, GameState, newGame } from './state';
 import { bindUI, Ctl, renderHUD, renderMinimap, renderModal, toast } from './ui';
 import { gameAction } from './actions';
@@ -86,7 +86,9 @@ async function main() {
     if (s.gameOver) return;
     const ps = playerShip(s);
     if (k === 'e' && !e.repeat) {
-      if (net.view.role === 'guest') { if (ps?.dockedAt != null && ctl.modal === 'dock') ctl.modal = null; ctl.act('dock', ''); }
+      // co-op: no ship left, so E launches a replacement fighter
+      if (!ps && inCoop(s)) { if (ctl.modal === 'dock') ctl.modal = null; ctl.act('respawn', ''); }
+      else if (net.view.role === 'guest') { if (ps?.dockedAt != null && ctl.modal === 'dock') ctl.modal = null; ctl.act('dock', ''); }
       else {
         const was = ps?.dockedAt;
         ctl.act('dock', '');

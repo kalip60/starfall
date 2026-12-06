@@ -3,17 +3,33 @@
 // A player station is an ordinary Station with faction 'player', type 'custom' and an `own` block, so docking,
 // trading and NPC traffic work as for any other station.
 import {
-  FOUND_COST, Good, GOOD_IDS, GOODS, SHIP_CLASSES, ShipClass, STATION_CELL, STATION_GRID_R, STATION_MODULES,
+  FactionId, FOUND_COST, Good, GOOD_IDS, GOODS, SHIP_CLASSES, ShipClass, STATION_CELL, STATION_GRID_R, STATION_MODULES,
   StationModuleId, STATION_TYPES, StationTypeDef, TURRET_GUNS,
 } from './data';
-import { boardShip, captainIds, charById, fxQueue, hostile, ownedShips, playerChar, priceToBuy, priceToSell, shipById, shipStats, stationById, stationSells } from './sim';
+import { captainIds, charById, fxQueue, hostile, launchNewShip, priceToBuy, priceToSell, shipById, shipMatsMissing, shipStats, stationById, stationSells } from './sim';
 import {
-  cargoUsed, Character, dist, emptyGoods, GameState, log, makeShip, newId, OwnedStation, Ship, Station, StationCell,
+  cargoUsed, Character, dist, emptyGoods, FactionAI, GameState, log, newId, OwnedStation, Ship, Station, StationCell,
 } from './state';
 
 export type OwnStation = Station & { own: OwnedStation };
-export const isOwned = (st: Station | undefined | null): st is OwnStation => !!st?.own;
+/** Built from modules on a grid: yours, or an NPC faction's (see factionAI.ts). */
+export const isModular = (st: Station | undefined | null): st is OwnStation => !!st?.own;
+/** One of your own modular stations. */
+export const isOwned = (st: Station | undefined | null): st is OwnStation => !!st?.own && st.faction === 'player';
 export const ownedStations = (s: GameState) => s.stations.filter(isOwned);
+
+// ---------- treasuries: your credits, or an NPC faction's ----------
+export function bank(s: GameState, f: FactionId): FactionAI {
+  const ai = s.ai ??= {};
+  return ai[f] ??= { credits: f === 'terran' ? 140000 : f === 'syndicate' ? 110000 : 120000, foundTimer: 20, payTimer: 60 };
+}
+export const funds = (s: GameState, f: FactionId) => f === 'player' ? s.credits : bank(s, f).credits;
+/** Add (or with a negative amount, take) credits from the owner of a station. */
+export function addFunds(s: GameState, f: FactionId, n: number) {
+  if (f !== 'player') { bank(s, f).credits += n; return; }
+  s.credits += n;
+  if (n > 0) s.stats.earned += n; else s.stats.spent -= n;
+}
 export const cellAt = (st: OwnStation, x: number, y: number) => st.own.cells.find(c => c.x === x && c.y === y);
 export const hasModule = (st: Station, m: StationModuleId, on = true) => !!st.own?.cells.some(c => c.built && c.mod === m && (!on || c.on));
 /** World position of a module cell. Player stations are laid out on an unrotated grid around the core. */
@@ -60,10 +76,10 @@ export function stationSurplus(st: Station, g: Good): number {
   const r = st.own.trade[g];
   return r?.sell ? Math.max(0, st.stock[g] - r.keep) : 0;
 }
-/** May this ship trade (and dock) here? NPCs only use your stations once a Trade Port is running. */
+/** May this ship trade (and dock) here? Outsiders only use a modular station once its Trade Port is running. */
 export function canTradeAt(s: GameState, ship: Ship, st: Station): boolean {
   if (hostile(s, ship.faction, st.faction)) return false;
-  if (st.own && ship.faction !== 'player') return hasModule(st, 'tradeport');
+  if (st.own && ship.faction !== st.faction) return hasModule(st, 'tradeport');
   return true;
 }
 /** Price factor at your station: your price settings and the manager's trading skill.
@@ -151,7 +167,8 @@ export function stationStatus(s: GameState, st: OwnStation): StationStatus {
     if (d.power > 0) powerOut += d.power; else powerUse -= d.power;
     crewNeed += d.crew;
   }
-  const staff = stationStaff(s, st).length;
+  // NPC factions crew their stations themselves
+  const staff = st.faction === 'player' ? stationStaff(s, st).length : crewNeed;
   const power = powerUse ? Math.min(1, powerOut / powerUse) : 1;
   const staffing = crewNeed ? 0.4 + 0.6 * Math.min(1, staff / crewNeed) : 1;
   const eng = manager(s, st)?.skills.engineering ?? 0;
@@ -164,21 +181,23 @@ export const FOUND_MIN_STATION = 750, FOUND_MIN_GATE = 600, FOUND_MAX_R = 2700;
 export function foundCheck(s: GameState, ship: Ship | undefined): string | null {
   if (!ship) return 'You need a ship.';
   if (ship.dockedAt != null) return 'Undock first: stations are founded in open space.';
-  if (Math.hypot(ship.x, ship.y) > FOUND_MAX_R) return `Too far out: build within ${fmt(FOUND_MAX_R)} m of the system centre.`;
-  for (const o of s.stations) if (o.sector === ship.sector && dist(o.x, o.y, ship.x, ship.y) < FOUND_MIN_STATION) return `Too close to ${o.name} (keep ${FOUND_MIN_STATION} m clear).`;
-  for (const g of s.sectors[ship.sector].gates) if (dist(g.x, g.y, ship.x, ship.y) < FOUND_MIN_GATE) return 'Too close to a jump gate.';
+  const site = siteProblem(s, ship.sector, ship.x, ship.y); if (site) return site;
   if (s.credits < FOUND_COST.credits) return `Founding a station costs ${fmt(FOUND_COST.credits)} cr.`;
   for (const [g, n] of Object.entries(FOUND_COST.mats) as [Good, number][]) if ((ship.cargo[g] ?? 0) < n) return `The core needs ${matsText(FOUND_COST.mats)} in your hold.`;
   return null;
 }
-export function foundStation(s: GameState, ship: Ship | undefined, name: string): string | null {
-  const err = foundCheck(s, ship); if (err || !ship) return err;
-  s.credits -= FOUND_COST.credits; s.stats.spent += FOUND_COST.credits;
-  for (const [g, n] of Object.entries(FOUND_COST.mats) as [Good, number][]) { ship.cargo[g] = (ship.cargo[g] ?? 0) - n; if (ship.cargo[g]! < 0.01) delete ship.cargo[g]; }
-  const clean = name.replace(/[<>]/g, '').trim().slice(0, 28) || `${s.sectors[ship.sector].name} Station`;
+/** Why a station can't be founded at this point, or null if it can (same rules for you and the NPC factions). */
+export function siteProblem(s: GameState, sector: number, x: number, y: number): string | null {
+  if (Math.hypot(x, y) > FOUND_MAX_R) return `Too far out: build within ${fmt(FOUND_MAX_R)} m of the system centre.`;
+  for (const o of s.stations) if (o.sector === sector && dist(o.x, o.y, x, y) < FOUND_MIN_STATION) return `Too close to ${o.name} (keep ${FOUND_MIN_STATION} m clear).`;
+  for (const g of s.sectors[sector].gates) if (dist(g.x, g.y, x, y) < FOUND_MIN_GATE) return 'Too close to a jump gate.';
+  return null;
+}
+/** A bare command core: the start of every modular station. */
+export function createModularStation(s: GameState, faction: FactionId, sector: number, x: number, y: number, name: string): OwnStation {
   const st: OwnStation = {
-    id: newId(s), name: clean, type: 'custom', faction: 'player', sector: ship.sector,
-    x: Math.round(ship.x), y: Math.round(ship.y), stock: emptyGoods(0), target: emptyGoods(100),
+    id: newId(s), name, type: 'custom', faction, sector,
+    x: Math.round(x), y: Math.round(y), stock: emptyGoods(0), target: emptyGoods(100),
     recipeTimers: [], recruits: [], recruitTimer: 0, buildTimer: 0,
     own: {
       cells: [{ x: 0, y: 0, mod: 'core', built: true, paid: true, progress: 0, on: true, timer: 0 }],
@@ -186,6 +205,14 @@ export function foundStation(s: GameState, ship: Ship | undefined, name: string)
     },
   };
   s.stations.push(st);
+  return st;
+}
+export function foundStation(s: GameState, ship: Ship | undefined, name: string): string | null {
+  const err = foundCheck(s, ship); if (err || !ship) return err;
+  s.credits -= FOUND_COST.credits; s.stats.spent += FOUND_COST.credits;
+  for (const [g, n] of Object.entries(FOUND_COST.mats) as [Good, number][]) { ship.cargo[g] = (ship.cargo[g] ?? 0) - n; if (ship.cargo[g]! < 0.01) delete ship.cargo[g]; }
+  const clean = name.replace(/[<>]/g, '').trim().slice(0, 28) || `${s.sectors[ship.sector].name} Station`;
+  createModularStation(s, 'player', ship.sector, ship.x, ship.y, clean);
   log(s, `${clean} founded in ${s.sectors[ship.sector].name}. Dock there and open the Station tab to add modules.`, 'event');
   return null;
 }
@@ -205,10 +232,15 @@ export function orderModule(s: GameState, st: Station | undefined, x: number, y:
   const err = canPlace(st, x, y); if (err) return err;
   if (d.unique && st.own.cells.some(c => c.mod === mod)) return `A station can only have one ${d.name}.`;
   if (s.credits < d.price) return 'Not enough credits.';
-  s.credits -= d.price; s.stats.spent += d.price; st.own.fin.exp += d.price;
-  st.own.cells.push({ x, y, mod, built: false, paid: false, progress: 0, on: true, timer: 0 });
+  queueModule(s, st, x, y, mod);
   log(s, `${d.name} ordered at ${st.name}. Construction starts once ${matsText(d.mats)} are in station storage.`);
   return null;
+}
+/** Pay for a module out of the owner's credits and add it to the construction queue (placement already checked). */
+export function queueModule(s: GameState, st: OwnStation, x: number, y: number, mod: StationModuleId) {
+  const d = STATION_MODULES[mod];
+  addFunds(s, st.faction, -d.price); st.own.fin.exp += d.price;
+  st.own.cells.push({ x, y, mod, built: false, paid: false, progress: 0, on: true, timer: 0 });
 }
 /** Remove a module (or cancel its construction). Refunds: everything if work hasn't started, half the price and
  *  the materials if under construction, 30% of the price if finished. */
@@ -320,25 +352,19 @@ export function stationUnload(s: GameState, ship: Ship, st: Station, g: Good, qt
   return n;
 }
 
-// ---------- ship assembly ----------
+// ---------- ship construction: a station Shipyard builds ships from stored materials, no credits ----------
+/** What an NPC faction pays to build a ship at its own station: the class materials, plus credits that pace its fleet. */
 export function assemblyCost(cls: ShipClass) {
-  const p = SHIP_CLASSES[cls].price;
-  return { credits: Math.round(p * 0.45), metals: Math.ceil(p / 1500), components: Math.ceil(p / 3000) };
+  return { credits: Math.round(SHIP_CLASSES[cls].price * 0.45), mats: SHIP_CLASSES[cls].mats };
 }
 export function assembleShip(s: GameState, st: Station | undefined, cls: ShipClass): string | null {
   if (!isOwned(st) || !SHIP_CLASSES[cls]) return null;
-  if (!hasModule(st, 'assembly')) return 'This station needs a working Assembly Bay.';
-  const c = assemblyCost(cls);
-  if (s.credits < c.credits) return 'Not enough credits.';
-  if (st.stock.metals < c.metals || st.stock.components < c.components) return `Needs ${c.metals} Refined Metals and ${c.components} Components in station storage.`;
-  s.credits -= c.credits; s.stats.spent += c.credits; st.own.fin.exp += c.credits;
-  st.stock.metals -= c.metals; st.stock.components -= c.components;
-  const ship = makeShip(s, cls, 'player', 'owned', st.sector, st.x, st.y);
-  ship.dockedAt = st.id; ship.order = { type: 'dock', stationId: st.id };
-  s.ships.push(ship);
-  log(s, `${st.name} rolled out the ${SHIP_CLASSES[cls].name} "${ship.name}". It needs crew before it can operate.`, 'good');
-  const pc = playerChar(s);
-  if (pc && s.playerShipId == null && pc.stationId === st.id) boardShip(s, ship);
+  if (!hasModule(st, 'assembly')) return `This station needs a working ${STATION_MODULES.assembly.name} module.`;
+  const missing = shipMatsMissing(st, cls);
+  if (Object.keys(missing).length) return `Still needs ${matsText(missing)} in station storage.`;
+  const ship = launchNewShip(s, st, cls);
+  const cap = charById(s, ship.crew[0]);
+  log(s, `${st.name} rolled out the ${SHIP_CLASSES[cls].name} "${ship.name}"${cap && cap.id !== s.playerCharId ? `, captained by ${cap.name}` : ''}.`, 'good');
   return null;
 }
 
@@ -346,7 +372,7 @@ export function assembleShip(s: GameState, st: Station | undefined, cls: ShipCla
 const DRONE_RANGE = 1800;
 /** Once per second: construction, production, drones, repairs and prices. */
 export function ownedStationTick(s: GameState, st: OwnStation, dt: number) {
-  const o = st.own, stt = stationStatus(s, st);
+  const o = st.own, stt = stationStatus(s, st), mine = st.faction === 'player';
   // construction: the first unfinished module in the queue
   const job = o.cells.find(c => !c.built);
   if (job) {
@@ -355,13 +381,13 @@ export function ownedStationTick(s: GameState, st: OwnStation, dt: number) {
       if ((Object.entries(d.mats) as [Good, number][]).every(([g, n]) => st.stock[g] >= n)) {
         for (const [g, n] of Object.entries(d.mats) as [Good, number][]) st.stock[g] -= n;
         job.paid = true;
-        log(s, `Construction of the ${d.name} has begun at ${st.name}.`);
+        if (mine) log(s, `Construction of the ${d.name} has begun at ${st.name}.`);
       }
     } else {
       job.progress += dt * Math.max(0.5, stt.power) * (1 + stt.eng / 200);
       if (job.progress >= d.time) {
         job.built = true; job.timer = 0;
-        log(s, `${d.name} completed at ${st.name}.`, 'good');
+        if (mine) log(s, `${d.name} completed at ${st.name}.`, 'good');
       }
     }
   }
@@ -392,10 +418,10 @@ export function ownedStationTick(s: GameState, st: OwnStation, dt: number) {
       if (best.amount <= 0.01) s.asteroids = s.asteroids.filter(a => a !== best);
     }
   }
-  // repair bay: free repairs for your docked ships, paid in metals
+  // repair bay: free repairs for the owner's docked ships, paid in metals
   if (hasModule(st, 'repair')) {
-    for (const sh of ownedShips(s)) {
-      if (sh.dockedAt !== st.id) continue;
+    for (const sh of s.ships) {
+      if (sh.dockedAt !== st.id || sh.faction !== st.faction) continue;
       const max = shipStats(s, sh).hullMax;
       const heal = Math.min(max - sh.hull, 30 * dt * stt.eff, st.stock.metals * 40);
       if (heal > 0) { sh.hull += heal; st.stock.metals -= heal / 40; }
@@ -422,8 +448,8 @@ export function stationDefenseTick(s: GameState, dt: number) {
       const p = cellPos(st, c);
       let tgt: Ship | undefined, bd = RANGE;
       for (const o of s.ships) {
-        if (o.sector !== st.sector || o.dockedAt != null || o.faction === 'player') continue;
-        const threat = hostile(s, 'player', o.faction) || (o.ai.mode === 'combat' && shipById(s, o.ai.targetId)?.faction === 'player');
+        if (o.sector !== st.sector || o.dockedAt != null || o.faction === st.faction) continue;
+        const threat = hostile(s, st.faction, o.faction) || (o.ai.mode === 'combat' && shipById(s, o.ai.targetId)?.faction === st.faction);
         if (!threat) continue;
         const d = dist(p.x, p.y, o.x, o.y); if (d < bd) { bd = d; tgt = o; }
       }
@@ -437,7 +463,7 @@ export function stationDefenseTick(s: GameState, dt: number) {
         c.cd = g.cd * 1.3 / Math.max(0.3, power);
         const sp = c.a + (Math.random() - 0.5) * 0.04;
         const px = p.x + Math.cos(c.a) * 16, py = p.y + Math.sin(c.a) * 16;
-        s.projectiles.push({ sector: st.sector, x: px, y: py, vx: Math.cos(sp) * g.speed, vy: Math.sin(sp) * g.speed, dmg: 16, life: RANGE / g.speed, owner: -st.id, faction: 'player', weapon: g.weapon, target: null });
+        s.projectiles.push({ sector: st.sector, x: px, y: py, vx: Math.cos(sp) * g.speed, vy: Math.sin(sp) * g.speed, dmg: 16, life: RANGE / g.speed, owner: -st.id, faction: st.faction, weapon: g.weapon, target: null });
         fxQueue.push({ kind: 'fire', sector: st.sector, x: px, y: py, weapon: g.weapon, owner: -st.id, turret: true });
       }
     }

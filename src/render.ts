@@ -1,8 +1,8 @@
 import { Application, Container, Graphics, Sprite, Text, Texture } from 'pixi.js';
 import { FACTIONS, GOODS, SHIP_CLASSES, STATION_CELL, STATION_MODULES, STATION_TYPES, ShipClass, StationModuleId, TURRETS, WEAPONS } from './data';
 import { GameState, Ship, Station } from './state';
-import { isOwned, OwnStation, stationSize } from './stations';
-import { firingSolution, Fx, playerChar, playerShip, shipStats } from './sim';
+import { isModular, OwnStation, stationSize } from './stations';
+import { firingSolution, Fx, isOtherPilotShip, pilotName, playerChar, playerShip, shipStats } from './sim';
 import { ASTEROID_VARIANTS, lightMaps, loadAssets, PLANET_VARIANTS, tex, WRECK_VARIANTS } from './assets';
 import { LightRig } from './lighting';
 import { activeMissions, missionTarget } from './missions';
@@ -61,6 +61,9 @@ export class Renderer {
   smokeLayer = new Container();
   fxLayer = new Container();
   overlay = new Graphics();
+  /** Name tags over the other co-op players' ships, by ship id. */
+  private nameLayer = new Container();
+  private nameTags = new Map<number, { tag: Text; text: string }>();
   smokePool = new SpritePool(this.smokeLayer);
   fxPool = new SpritePool(this.fxLayer);
   cam = { x: 0, y: 0, zoom: 0.8 };
@@ -161,7 +164,7 @@ export class Renderer {
       this.stars.push(layer); this.app.stage.addChild(layer);
     }
     this.fxLayer.blendMode = 'add';
-    this.world.addChild(this.staticLayer, this.ownLayer, this.dynLayer, this.smokeLayer, this.fxLayer, this.overlay);
+    this.world.addChild(this.staticLayer, this.ownLayer, this.dynLayer, this.smokeLayer, this.fxLayer, this.overlay, this.nameLayer);
     this.app.stage.addChild(this.world);
   }
 
@@ -436,6 +439,24 @@ export class Renderer {
       }
       if (ship.id === s.playerShipId) o.circle(sx, sy, size + 8).stroke({ width: 1.5 * inv, color: 0x4fd1ff, alpha: 0.5 });
     }
+    // name tags over the other players' ships: pilot on top, ship name below
+    const tagged = new Set<number>();
+    for (const ship of s.ships) {
+      if (ship.sector !== sector || ship.dockedAt != null || !isOtherPilotShip(s, ship.id)) continue;
+      const who = pilotName(s, ship.id);
+      const text = who ? `${who}\n${ship.name}` : ship.name;
+      let nt = this.nameTags.get(ship.id);
+      if (!nt) {
+        const tag = new Text({ text, style: { fill: 0x9fe7ff, fontSize: 14, fontFamily: 'Consolas, monospace', fontWeight: 'bold', align: 'center', lineHeight: 17, dropShadow: { color: 0x000000, blur: 3, distance: 0, alpha: 1 } } });
+        tag.anchor.set(0.5, 1);
+        nt = { tag, text }; this.nameTags.set(ship.id, nt); this.nameLayer.addChild(tag);
+      } else if (nt.text !== text) { nt.tag.text = text; nt.text = text; }
+      const { x: sx, y: sy } = this.pose(ship);
+      nt.tag.position.set(sx, sy - SHIP_CLASSES[ship.cls].size - 8 * inv);
+      nt.tag.scale.set(inv);
+      tagged.add(ship.id);
+    }
+    for (const [id, nt] of this.nameTags) if (!tagged.has(id)) { nt.tag.destroy(); this.nameTags.delete(id); }
     // selection
     if (sel) {
       const pos = this.selPos(s, sel);
@@ -531,7 +552,7 @@ export class Renderer {
   // ---------- player-built stations ----------
   /** Rebuild the station graphics in view when any layout changes, then animate turrets, drones and construction. */
   private updateOwnStations(s: GameState) {
-    const mine = s.stations.filter(st => st.sector === this.viewSector && isOwned(st)) as OwnStation[];
+    const mine = s.stations.filter(st => st.sector === this.viewSector && isModular(st)) as OwnStation[];
     const sig = mine.map(st => st.id + st.name + ':' + st.own.cells.map(c => `${c.x},${c.y},${c.mod},${c.built ? 1 : 0}${c.on ? 1 : 0}`).join(';')).join('|');
     if (sig !== this.ownSig) {
       this.ownSig = sig;
@@ -560,7 +581,7 @@ export class Renderer {
 
   private buildOwnStation(st: OwnStation): Container {
     const root = new Container(); root.position.set(st.x, st.y);
-    const col = FACTIONS.player.color, C = STATION_CELL;
+    const col = FACTIONS[st.faction].color, C = STATION_CELL;
     const at = (x: number, y: number) => st.own.cells.find(c => c.x === x && c.y === y);
     // struts between neighbouring modules
     const struts = new Graphics();
@@ -592,7 +613,7 @@ export class Renderer {
     const size = stationSize(st);
     const t = new Text({ text: st.name, style: { fill: col, fontSize: 17, fontFamily: 'Consolas, monospace', fontWeight: 'bold', dropShadow: { color: 0x000000, blur: 3, distance: 0, alpha: 1 } } });
     t.anchor.set(0.5); t.y = size + 30;
-    const t2 = new Text({ text: `Your station · ${st.own.cells.filter(c => c.built).length} modules`, style: { fill: 0x8899aa, fontSize: 13, fontFamily: 'Consolas, monospace' } });
+    const t2 = new Text({ text: `${st.faction === 'player' ? 'Your station' : `Modular station · ${FACTIONS[st.faction].short}`} · ${st.own.cells.filter(c => c.built).length} modules`, style: { fill: 0x8899aa, fontSize: 13, fontFamily: 'Consolas, monospace' } });
     t2.anchor.set(0.5); t2.y = size + 50;
     root.addChild(t, t2);
     return root;

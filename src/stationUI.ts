@@ -3,11 +3,11 @@ import {
   FOUND_COST, Good, GOOD_IDS, GOODS, SHIP_CLASSES, ShipClass, STATION_GRID_R, STATION_MODULE_IDS, STATION_MODULES,
 } from './data';
 import { goodIcon } from './assets';
-import { charById, playerChar, priceToBuy, priceToSell, shipStats } from './sim';
+import { charById, playerChar, priceToBuy, priceToSell, shipMatsMissing, shipStats } from './sim';
 import { gameTime } from './ui';
-import { cargoUsed, GameState, Ship } from './state';
+import { cargoUsed, GameState, Ship, Station } from './state';
 import {
-  assemblyCost, canPlace, cellAt, cheapestSource, constructionNeed, constructionState, foundCheck, inbound, manager, matsText,
+  canPlace, cellAt, cheapestSource, constructionNeed, constructionState, foundCheck, inbound, manager, matsText,
   orderProblem, OwnStation, ownedStations, stationRoom, stationStaff, stationStatus, storageCap, stored,
 } from './stations';
 import { FACTIONS } from './data';
@@ -19,6 +19,9 @@ const hex = (n: number) => '#' + n.toString(16).padStart(6, '0');
 const pct = (a: number, b: number) => Math.max(0, Math.min(100, b ? (a / b) * 100 : 0));
 const goodName = (g: Good) => `<span style="color:${hex(GOODS[g].color)};white-space:nowrap"><img class="gi" src="${goodIcon(g)}" alt="">${GOODS[g].name}</span>`;
 const matsHtml = (m: Partial<Record<Good, number>>) => (Object.entries(m) as [Good, number][]).map(([g, n]) => `${n} ${goodName(g)}`).join(', ') || '—';
+/** A ship's build materials against what the station holds: "have/need Good", short ones in red. */
+export const shipMatsHtml = (st: Station, cls: ShipClass) => (Object.entries(SHIP_CLASSES[cls].mats) as [Good, number][])
+  .map(([g, n]) => `<span class="${st.stock[g] >= n ? '' : 'bad'}" style="white-space:nowrap">${fmt(Math.min(Math.floor(st.stock[g]), n))}/${n}</span> ${goodName(g)}`).join('<br>');
 
 /** One-line state of a station for lists. */
 export function stationActivity(st: OwnStation): string {
@@ -174,10 +177,12 @@ export function stationPanel(c: Ctl, st: OwnStation): string {
 
   // ---- assembly ----
   const yard = o.cells.some(x => x.mod === 'assembly' && x.built && x.on);
-  const assembly = yard ? `<h3>Assembly Bay</h3><table><tr><th>Class</th><th class="num">Credits</th><th class="num">Metals</th><th class="num">Comp.</th><th></th></tr>
+  const assembly = yard ? `<h3>${STATION_MODULES.assembly.name}</h3>
+    <p class="dim">Ships are built from station storage only, no credits, and come with a captain.</p>
+    <table><tr><th>Class</th><th>Materials</th><th></th></tr>
     ${(Object.keys(SHIP_CLASSES) as ShipClass[]).map(k => {
-      const cst = assemblyCost(k), ok = s.credits >= cst.credits && st.stock.metals >= cst.metals && st.stock.components >= cst.components;
-      return `<tr><td>${SHIP_CLASSES[k].name}</td><td class="num">${fmt(cst.credits)}</td><td class="num">${cst.metals}</td><td class="num">${cst.components}</td><td><button data-act="st-ship" data-arg="${st.id}:${k}" ${ok ? '' : 'disabled'}>Build</button></td></tr>`;
+      const miss = shipMatsMissing(st, k), ok = !Object.keys(miss).length;
+      return `<tr><td>${SHIP_CLASSES[k].name}</td><td>${shipMatsHtml(st, k)}</td><td><button data-act="st-ship" data-arg="${st.id}:${k}" ${ok ? '' : 'disabled'} title="${ok ? 'Build now' : esc('Missing ' + matsText(miss))}">Build</button></td></tr>`;
     }).join('')}</table>` : '';
 
   return `<div class="row" style="margin-bottom:6px"><span class="dim">${s.sectors[st.sector].name} · founded station</span><button data-act="st-rename-ui" data-arg="${st.id}">Rename</button></div>
