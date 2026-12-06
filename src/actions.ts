@@ -8,6 +8,7 @@ import {
 } from './sim';
 import { dist, GameState, Ship, Station } from './state';
 import { abandonMission, acceptMission } from './missions';
+import { assignFleet, disbandFleet, fleetById, fleetMembers, renameFleet } from './fleets';
 import {
   assembleShip, assignStaff, demolishModule, foundStation, hireStaff, isOwned, orderModule, rushModule, setManager,
   setPriceAdj, setTradeRule, stationLoad, stationUnload, toggleModule,
@@ -17,7 +18,7 @@ import {
 export const GAME_ACTS = new Set([
   'manual', 'respawn', 'dock', 'undock', 'buy', 'sell', 'buyship', 'module', 'weapon', 'repair', 'repairother', 'hire', 'dismiss',
   'board', 'orderone', 'fleet', 'fleet-attack', 'ap-follow', 'ap-attack', 'ap-dock', 'ap-goto', 'ap-sector',
-  'order', 'orders', 'role', 'xfer', 'm-accept', 'm-abandon',
+  'order', 'orders', 'fl-order', 'fl-assign', 'fl-rename', 'fl-disband', 'role', 'xfer', 'm-accept', 'm-abandon',
   'st-found', 'st-build', 'st-demolish', 'st-toggle', 'st-rush', 'st-rule', 'st-price', 'st-staff', 'st-manager', 'st-hire',
   'st-load', 'st-unload', 'st-ship', 'st-rename',
 ]);
@@ -29,6 +30,9 @@ export function gameAction(s: GameState, act: string, arg: string, x = ''): stri
   const dockSt = stationById(s, ps?.dockedAt ?? playerChar(s)?.stationId);
   const mine = (sh: Ship) => !isOtherPilotShip(s, sh.id);
   const busy = (sh: Ship) => `${pilotName(s, sh.id)} is in command of the ${sh.name}.`;
+  /** Of these ship ids, the ones this player may give orders to: owned, not their own ship, not flown by someone else. */
+  const commandable = (ids: number[]) => ids.map(id => shipById(s, id))
+    .filter((sh): sh is Ship => !!sh && sh.faction === 'player' && sh.id !== s.playerShipId && mine(sh));
   switch (act) {
     case 'manual': if (ps) { ps.autopilot = false; ps.order = { type: 'idle' }; } return null;
     case 'respawn': return respawnPilot(s);
@@ -60,17 +64,12 @@ export function gameAction(s: GameState, act: string, arg: string, x = ''): stri
     }
     case 'fleet': for (const sh of ownedShips(s)) if (sh.id !== s.playerShipId && mine(sh)) applyOrder(s, sh, arg); return null;
     // bulk order for a roster selection: arg is the ship ids (comma separated), x the order
-    case 'orders': {
-      const v = x; let uncrewed = 0, n = 0;
-      for (const id of arg.split(',').map(Number)) {
-        const sh = shipById(s, id);
-        if (!sh || sh.faction !== 'player' || sh.id === s.playerShipId || !mine(sh)) continue;
-        applyOrder(s, sh, v);
-        if (!isCrewed(s, sh)) uncrewed++;
-        n++;
-      }
-      return uncrewed ? `${uncrewed} of ${n} ship${n === 1 ? '' : 's'} ha${uncrewed === 1 ? 's' : 've'} no crew — hire someone at a station.` : null;
-    }
+    case 'orders': return orderShips(s, commandable(arg.split(',').map(Number)), x);
+    // fleets: 'fl-order' arg fleet id, x the order; 'fl-assign' arg ship ids, x a fleet id / 'new' / 'key:N' / 'none'
+    case 'fl-order': { const f = fleetById(s, +arg); return f ? orderShips(s, commandable(fleetMembers(s, f).map(sh => sh.id)), x) : null; }
+    case 'fl-assign': return assignFleet(s, commandable(arg.split(',').map(Number)), x);
+    case 'fl-rename': renameFleet(s, +arg, x); return null;
+    case 'fl-disband': disbandFleet(s, +arg); return null;
     case 'fleet-attack': for (const sh of ownedShips(s)) if (sh.id !== s.playerShipId && mine(sh)) setOrder(s, sh, { type: 'attack', id: +arg }); return null;
     case 'ap-follow': if (ps) { autoUndock(s); setOrder(s, ps, { type: 'follow', id: +arg }); } return null;
     case 'ap-attack': if (ps) { autoUndock(s); setOrder(s, ps, { type: 'attack', id: +arg }); } return null;
@@ -109,6 +108,15 @@ export function gameAction(s: GameState, act: string, arg: string, x = ''): stri
     }
   }
   return null;
+}
+
+/** Give several ships one order; one message if some of them cannot act on it. */
+function orderShips(s: GameState, ships: Ship[], v: string): string | null {
+  if (!v) return null;
+  let uncrewed = 0;
+  for (const sh of ships) { applyOrder(s, sh, v); if (!isCrewed(s, sh)) uncrewed++; }
+  const n = ships.length;
+  return uncrewed ? `${uncrewed} of ${n} ship${n === 1 ? '' : 's'} ha${uncrewed === 1 ? 's' : 've'} no crew — hire someone at a station.` : null;
 }
 
 function autoUndock(s: GameState) { const ps = playerShip(s); if (ps?.dockedAt != null) undockPlayer(s); }

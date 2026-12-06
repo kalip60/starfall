@@ -230,7 +230,7 @@ export class Net {
     const msg: HostMsg & { t: 'dyn' } = { t: 'dyn', d, fx, pr: s.projectiles.map(p => [p.sector, r1(p.x), r1(p.y), r1(p.vx), r1(p.vy), p.weapon]) };
     if (this.slowT <= 0) {
       this.slowT = SLOW_DT;
-      Object.assign(d, { ships: s.ships, chars: s.chars, rep: s.rep, stats: s.stats });
+      Object.assign(d, { ships: s.ships, chars: s.chars, rep: s.rep, stats: s.stats, fleets: s.fleets ?? [] });
       const mk = JSON.stringify(s.missions);
       if (mk !== this.missionsKey) { this.missionsKey = mk; d.missions = s.missions; }
       this.known = new Set(s.ships.map(sh => sh.id));

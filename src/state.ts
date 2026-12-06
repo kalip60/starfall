@@ -94,6 +94,8 @@ export interface Ship {
   weapon: WeaponId; cd: number; crew: number[]; npcSkill: number;
   order: Order; ai: AIState; dockedAt: number | null;
   aggro: { id: number; t: number } | null; // last attacker
+  /** The fleet this ship of yours belongs to, if any. */
+  fleetId?: number | null;
   // transient-ish flags for rendering
   thrust: number; miningId: number | null; salvageId: number | null; autopilot: boolean;
   regenDelay: number;
@@ -129,6 +131,9 @@ export interface Mission {
 /** Treasury and planning timers of an NPC faction that builds its own modular stations and warships. */
 export interface FactionAI { credits: number; foundTimer: number; payTimer: number }
 
+/** A named group of your ships, with its number key (1-9). */
+export interface Fleet { id: number; key: number; name: string }
+
 /** A co-op guest's captain. The host's own captain is playerCharId / playerShipId. */
 export interface Pilot { peer: number; name: string; online: boolean; charId: number; shipId: number | null }
 
@@ -144,6 +149,8 @@ export interface GameState {
   missions: Mission[];
   /** Co-op guests (absent in single-player saves). */
   pilots?: Pilot[];
+  /** Your named fleets (absent in older saves). */
+  fleets?: Fleet[];
   /** NPC faction treasuries, created on first use (so older saves pick them up). */
   ai?: Partial<Record<FactionId, FactionAI>>;
 }

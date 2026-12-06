@@ -16,7 +16,8 @@ import { GAME_ACTS } from './actions';
 import { activeMissions, deadlineText, MAX_ACTIVE, MISSION_KINDS, missionTarget, offersAt, progressText } from './missions';
 import { canBuildShip, inCoop, isOtherPilotShip, pilotName } from './sim';
 import { isOwned, ownedStations, stationDef } from './stations';
-import { orderSelect, pickRow, renderRoster, RosterFilter, toggleAll, toggleFilter } from './roster';
+import { orderSelect, pickFleet, pickRow, renderRoster, RosterFilter, toggleAll, toggleFilter, toggleFold } from './roster';
+import { fleetById } from './fleets';
 import { foundCard, shipMatsHtml, staffAssignButton, stationModal, stationPanel, stationRows, stationSummary, storageTab } from './stationUI';
 
 export type Modal = null | 'title' | 'dock' | 'char' | 'map' | 'missions' | 'saves' | 'help' | 'gameover' | 'station';
@@ -36,6 +37,8 @@ export interface Ctl {
   fleetSel: Set<number>;
   rosterAnchor: number | null;
   rosterOpen: Set<number>;
+  /** Fleet groups folded shut in the roster (fleet id, or 0 for ships in no fleet). */
+  rosterFold: Set<number>;
   rosterFilter: RosterFilter | null;
   newBg: BackgroundId;
   newName: string;
@@ -369,6 +372,7 @@ function helpScreen() {
     <p>${k('Tab')} target nearest hostile · ${k('Left click')} select object</p>
     <p>${k('Mouse wheel')} zoom (the camera stays on your ship)</p>
     <p>${k('C')} crew · ${k('M')} galaxy map · ${k('J')} contracts · ${k('N')} mute · ${k('F5')} quick save</p>
+    <p><b>Your ships</b> (Organization panel): click a ship to select it, ${k('Ctrl')}+click / ${k('Shift')}+click to select more, then order them all at once. Put them in fleets: ${k('Shift')}+${k('1')}–${k('9')} makes the selection fleet N, ${k('1')}–${k('9')} selects fleet N.</p>
     <p>Fly through a jump gate to travel to the next system. Gates sit on the side of the system that faces their destination on the galaxy map. Open the map to see what's in every system and set a course.</p>
   </div><div>
     <h3>Getting started</h3>
@@ -700,6 +704,19 @@ export function bindUI(c: Ctl, refresh: () => void) {
       case 'rs-exp': if (c.rosterOpen.has(+arg)) c.rosterOpen.delete(+arg); else c.rosterOpen.add(+arg); break;
       case 'rs-filter': if (s) toggleFilter(c, arg as RosterFilter); break;
       case 'rs-all': if (s) toggleAll(c); break;
+      case 'fl-pick': if (s) pickFleet(c, +arg, (e as MouseEvent).ctrlKey || (e as MouseEvent).metaKey); break;
+      case 'fl-fold': toggleFold(c, +arg); break;
+      case 'fl-rename-ui': {
+        const f = s ? fleetById(s, +arg) : undefined; if (!f) break;
+        const name = prompt('Rename fleet:', f.name);
+        if (name) c.act('fl-rename', arg, name);
+        break;
+      }
+      case 'fl-disband-ui': {
+        const f = s ? fleetById(s, +arg) : undefined;
+        if (f && confirm(`Disband ${f.name}? Its ships stay yours and keep their current orders.`)) c.act('fl-disband', arg);
+        break;
+      }
       case 'rs-clear': c.fleetSel.clear(); c.rosterAnchor = null; break;
       case 'selship': {
         const sh = shipById(s!, +arg); c.sel = { kind: 'ship', id: +arg };
@@ -778,7 +795,7 @@ export function bindUI(c: Ctl, refresh: () => void) {
   document.addEventListener('change', e => {
     const el = e.target as HTMLInputElement; const act = el.dataset.change; if (!act || !c.s) return;
     const v = el.type === 'checkbox' ? (el.checked ? '1' : '0') : el.value;
-    if (GAME_ACTS.has(act) && v !== '') { c.act(act, el.dataset.arg!, v); if (act === 'orders') c.rosterFilter = null; }
+    if (GAME_ACTS.has(act) && v !== '') { c.act(act, el.dataset.arg!, v); if (act === 'orders' || act === 'fl-order') c.rosterFilter = null; }
     el.blur();
     refresh();
   });

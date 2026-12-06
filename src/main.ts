@@ -8,7 +8,7 @@ import { dist, GameState, newGame } from './state';
 import { bindUI, Ctl, renderHUD, renderMinimap, renderModal, toast } from './ui';
 import { gameAction } from './actions';
 import { Net } from './net';
-import { resetRoster } from './roster';
+import { pickFleetKey, resetRoster } from './roster';
 
 const SIM_DT = 1 / 30;
 const keys = new Set<string>();
@@ -19,7 +19,7 @@ async function main() {
 
   const ctl: Ctl = {
     s: null, r, sel: null, mapSel: 0, modal: 'title', dockTab: 'market', stationId: null, cellSel: null,
-    fleetSel: new Set(), rosterAnchor: null, rosterOpen: new Set(), rosterFilter: null, newBg: 'military', newName: 'Ash Calloway',
+    fleetSel: new Set(), rosterAnchor: null, rosterOpen: new Set(), rosterFold: new Set(), rosterFilter: null, newBg: 'military', newName: 'Ash Calloway',
     get net() { return net.view; },
     startNew(name, bg: BackgroundId) {
       net.stop();
@@ -97,6 +97,15 @@ async function main() {
       }
     }
     if (k === 'enter' && (ps?.dockedAt != null || playerChar(s)?.stationId != null)) ctl.modal = 'dock';
+    // fleets: 1-9 selects fleet N, Shift+1-9 puts the selected ships in fleet N (Ctrl+digit is the browser's tab switch)
+    const digit = /^Digit([1-9])$/.exec(e.code);
+    if (digit && !ctl.modal && !e.ctrlKey && !e.altKey && !e.metaKey && (e.target as HTMLElement).tagName !== 'SELECT') {
+      const n = +digit[1];
+      if (e.shiftKey) {
+        if (ctl.fleetSel.size) ctl.act('fl-assign', [...ctl.fleetSel].join(','), 'key:' + n);
+        else toast('Select ships in the Organization panel first, then press Shift+' + n + '.', 'info');
+      } else if (!pickFleetKey(ctl, n)) toast(`No fleet ${n} yet: select ships and press Shift+${n}.`, 'info');
+    }
     if (k === 'c') ctl.modal = ctl.modal === 'char' ? null : 'char';
     if (k === 'm') { ctl.modal = ctl.modal === 'map' ? null : 'map'; ctl.mapSel = r.viewSector; }
     if (k === 'j') ctl.modal = ctl.modal === 'missions' ? null : 'missions';
