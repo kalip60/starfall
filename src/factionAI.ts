@@ -2,7 +2,7 @@
 // the player (stations.ts), grows them along a build plan, and spends their metals and components on warships
 // that hunt the faction's enemies (warshipAI in sim.ts).
 import { FactionId, FACTIONS, FOUND_COST, Good, GOODS, SHIP_CLASSES, ShipClass, STATION_GRID_R, STATION_MODULES, StationModuleId } from './data';
-import { hostile } from './sim';
+import { canBuildShip, hostile } from './sim';
 import {
   addFunds, assemblyCost, bank, canPlace, createModularStation, FOUND_MAX_R, funds, hasModule, OwnStation, queueModule, siteProblem,
   stationStatus,
@@ -18,7 +18,7 @@ const INCOME_BASE: Record<string, number> = { terran: 5000, colonies: 4500, synd
 const INCOME_PER_STATION = 800, TREASURY_CAP = 400000;
 /** Credits a faction keeps back from module orders so it can still pay suppliers and build ships. */
 const RESERVE = 8000;
-/** Once a station has its Assembly Bay it only grows from surplus: the treasury goes to warships first. */
+/** Once a station has its Shipyard module it only grows from surplus: the treasury goes to warships first. */
 const SURPLUS = 90000;
 /** Credits kept for warships when deciding to found another station while the fleet is short. */
 const FLEET_FUND = 30000;
@@ -144,7 +144,7 @@ function buyIn(s: GameState, st: OwnStation, need: Partial<Record<Good, number>>
   return true;
 }
 
-/** Warships the faction keeps flying: a few, plus more for every station with an Assembly Bay. */
+/** Warships the faction keeps flying: a few, plus more for every station with a Shipyard module. */
 function fleetCap(s: GameState, f: FactionId) {
   return Math.min(24, 4 + 4 * factionStations(s, f).filter(st => hasModule(st, 'assembly')).length);
 }
@@ -160,16 +160,16 @@ function buildShips(s: GameState, st: OwnStation, dt: number) {
   // more and bigger ships while enemies are about; frigates once the treasury is deep
   const rich = funds(s, f);
   const cls: ShipClass = rich > 150000 && Math.random() < 0.35 ? 'frigate' : Math.random() < 0.55 ? 'corvette' : 'fighter';
-  const c = assemblyCost(cls), mats = { metals: c.metals, components: c.components };
+  const c = assemblyCost(cls), mats = c.mats;
   if (funds(s, f) < c.credits + RESERVE / 2) return;
-  if (st.stock.metals < c.metals || st.stock.components < c.components) {
+  if (!canBuildShip(st, cls)) {
     // build from the station's own production; after waiting a while, buy the shortfall in
     st.own.aiWait = (st.own.aiWait ?? 0) + SHIP_EVERY;
     if (st.own.aiWait < SHIP_EVERY * 3 || !buyIn(s, st, mats)) return;
   }
   st.own.aiWait = 0;
   addFunds(s, f, -c.credits); st.own.fin.exp += c.credits;
-  st.stock.metals -= c.metals; st.stock.components -= c.components;
+  for (const [g, n] of Object.entries(mats) as [Good, number][]) st.stock[g] -= n;
   const ship = makeShip(s, cls, f, 'warship', st.sector, st.x, st.y);
   ship.home = st.id; ship.dockedAt = st.id; ship.npcSkill += 10;
   ship.ai = { mode: 'docked', timer: 2, decide: 0 };

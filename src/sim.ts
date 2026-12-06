@@ -1139,16 +1139,38 @@ export function bestRole(c: Character) {
   const opts: [Character['role'], number][] = [['pilot', c.skills.piloting], ['engineer', c.skills.engineering], ['gunner', c.skills.gunnery], ['specialist', Math.max(c.skills.mining, c.skills.trading)]];
   return opts.sort((a, b) => b[1] - a[1])[0][0];
 }
-export function buyShip(s: GameState, stn: Station, cls: ShipClass): string | null {
-  const price = SHIP_CLASSES[cls].price;
-  if (s.credits < price) return 'Not enough credits.';
-  s.credits -= price; s.stats.spent += price;
+/** Materials the station is still short of to build this class; empty when it can build one now. */
+export function shipMatsMissing(stn: Station, cls: ShipClass): Partial<Record<Good, number>> {
+  const out: Partial<Record<Good, number>> = {};
+  for (const [g, n] of Object.entries(SHIP_CLASSES[cls].mats) as [Good, number][]) if (stn.stock[g] < n) out[g] = Math.ceil(n - stn.stock[g]);
+  return out;
+}
+export const canBuildShip = (stn: Station, cls: ShipClass) => Object.keys(shipMatsMissing(stn, cls)).length === 0;
+const matsList = (m: Partial<Record<Good, number>>) => (Object.entries(m) as [Good, number][]).map(([g, n]) => `${n} ${GOODS[g].name}`).join(', ');
+/** Take a ship's materials from the station and launch it docked there, crewed by a captain
+ *  (or boarded by your own captain if they're stranded at this station without a ship). */
+export function launchNewShip(s: GameState, stn: Station, cls: ShipClass): Ship {
+  for (const [g, n] of Object.entries(SHIP_CLASSES[cls].mats) as [Good, number][]) stn.stock[g] -= n;
   const ship = makeShip(s, cls, 'player', 'owned', stn.sector, stn.x, stn.y);
   ship.dockedAt = stn.id; ship.order = { type: 'dock', stationId: stn.id };
   s.ships.push(ship);
-  log(s, `Purchased ${SHIP_CLASSES[cls].name} "${ship.name}". It needs crew before it can operate.`, 'good');
   const pc = playerChar(s);
-  if (pc && s.playerShipId == null && pc.stationId === stn.id) boardShip(s, ship);
+  if (pc && s.playerShipId == null && pc.stationId === stn.id && !boardShip(s, ship)) return ship;
+  const cap = makeCharacter(s);
+  cap.role = 'captain'; cap.shipId = ship.id;
+  ship.crew.push(cap.id); s.chars.push(cap);
+  return ship;
+}
+export function buyShip(s: GameState, stn: Station, cls: ShipClass): string | null {
+  const def = SHIP_CLASSES[cls], price = def.price;
+  if (!STATION_TYPES[stn.type].shipyard) return 'This station has no shipyard.';
+  if (s.credits < price) return 'Not enough credits.';
+  const missing = shipMatsMissing(stn, cls);
+  if (Object.keys(missing).length) return `${stn.name} is short of ${matsList(missing)} to build a ${def.name}.`;
+  s.credits -= price; s.stats.spent += price;
+  const ship = launchNewShip(s, stn, cls);
+  const cap = charById(s, ship.crew[0]);
+  log(s, `Purchased ${def.name} "${ship.name}"${cap && cap.id !== s.playerCharId ? `, captained by ${cap.name}` : ''}.`, 'good');
   return null;
 }
 export function buyModule(s: GameState, ship: Ship, m: ModuleId): string | null {

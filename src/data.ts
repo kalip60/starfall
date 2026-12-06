@@ -33,13 +33,15 @@ export interface ShipClassDef {
   speed: number; accel: number; turn: number; cargo: number; mining: number;
   guns: number; size: number; price: number; crewMax: number; upkeep: number;
   weapon: WeaponId; desc: string;
+  /** Materials a shipyard needs in storage to build one; taken from its stock when the ship is bought or built. */
+  mats: Partial<Record<Good, number>>;
 }
 export const SHIP_CLASSES: Record<ShipClass, ShipClassDef> = {
-  fighter: { name: 'Fighter', hull: 120, shield: 90, shieldRegen: 9, speed: 340, accel: 300, turn: 3.4, cargo: 20, mining: 0, guns: 1, size: 12, price: 9000, crewMax: 1, upkeep: 2, weapon: 'light_laser', desc: 'Small, fast combat vessel. Patrol & escort.' },
-  corvette: { name: 'Corvette', hull: 280, shield: 170, shieldRegen: 12, speed: 260, accel: 190, turn: 2.4, cargo: 80, mining: 1.5, guns: 1, size: 18, price: 28000, crewMax: 4, upkeep: 5, weapon: 'light_laser', desc: 'Balanced multi-purpose vessel.' },
-  miner: { name: 'Mining Vessel', hull: 240, shield: 90, shieldRegen: 7, speed: 190, accel: 120, turn: 1.7, cargo: 240, mining: 5, guns: 1, size: 20, price: 22000, crewMax: 3, upkeep: 4, weapon: 'light_laser', desc: 'Resource extraction specialist.' },
-  freighter: { name: 'Freighter', hull: 320, shield: 130, shieldRegen: 8, speed: 185, accel: 95, turn: 1.4, cargo: 420, mining: 0, guns: 1, size: 24, price: 34000, crewMax: 3, upkeep: 5, weapon: 'light_laser', desc: 'Large cargo hold, built for trade.' },
-  frigate: { name: 'Frigate', hull: 950, shield: 520, shieldRegen: 22, speed: 170, accel: 95, turn: 1.1, cargo: 120, mining: 0, guns: 2, size: 34, price: 110000, crewMax: 6, upkeep: 14, weapon: 'heavy_laser', desc: 'Heavy warship for fleet protection.' },
+  fighter: { name: 'Fighter', hull: 120, shield: 90, shieldRegen: 9, speed: 340, accel: 300, turn: 3.4, cargo: 20, mining: 0, guns: 1, size: 12, price: 9000, crewMax: 1, upkeep: 2, weapon: 'light_laser', desc: 'Small, fast combat vessel. Patrol & escort.', mats: { metals: 15, components: 6, energy: 10 } },
+  corvette: { name: 'Corvette', hull: 280, shield: 170, shieldRegen: 12, speed: 260, accel: 190, turn: 2.4, cargo: 80, mining: 1.5, guns: 1, size: 18, price: 28000, crewMax: 4, upkeep: 5, weapon: 'light_laser', desc: 'Balanced multi-purpose vessel.', mats: { metals: 40, components: 18, energy: 20 } },
+  miner: { name: 'Mining Vessel', hull: 240, shield: 90, shieldRegen: 7, speed: 190, accel: 120, turn: 1.7, cargo: 240, mining: 5, guns: 1, size: 20, price: 22000, crewMax: 3, upkeep: 4, weapon: 'light_laser', desc: 'Resource extraction specialist.', mats: { metals: 35, components: 14, energy: 15 } },
+  freighter: { name: 'Freighter', hull: 320, shield: 130, shieldRegen: 8, speed: 185, accel: 95, turn: 1.4, cargo: 420, mining: 0, guns: 1, size: 24, price: 34000, crewMax: 3, upkeep: 5, weapon: 'light_laser', desc: 'Large cargo hold, built for trade.', mats: { metals: 55, components: 18, energy: 20 } },
+  frigate: { name: 'Frigate', hull: 950, shield: 520, shieldRegen: 22, speed: 170, accel: 95, turn: 1.1, cargo: 120, mining: 0, guns: 2, size: 34, price: 110000, crewMax: 6, upkeep: 14, weapon: 'heavy_laser', desc: 'Heavy warship for fleet protection.', mats: { metals: 120, components: 50, rare: 12, energy: 40 } },
 };
 
 export type WeaponId = 'light_laser' | 'heavy_laser' | 'cannon' | 'missile';
@@ -166,7 +168,7 @@ export const STATION_MODULES: Record<StationModuleId, StationModuleDef> = {
   drones: { name: 'Mining Drone Bay', short: 'DRN', desc: 'Drones strip asteroids within 1,800 m of the station (0.6 units/s).', price: 16000, mats: { metals: 20, components: 10 }, time: 40, power: -3, crew: 1, storage: 0, berths: 0, upkeep: 3, color: 0xa89040 },
   tradeport: { name: 'Trade Port', short: 'PORT', desc: 'Opens the station to NPC traders and miners under your trade rules, and draws recruits.', price: 12000, mats: { metals: 20, components: 6 }, time: 30, power: -2, crew: 1, storage: 200, berths: 0, upkeep: 3, color: 0x4a6f9a, unique: true },
   turret: { name: 'Defense Turret', short: 'GUN', desc: 'Heavy laser that fires on hostile ships within 850 m.', price: 10000, mats: { metals: 20, components: 8 }, time: 25, power: -2, crew: 0, storage: 0, berths: 0, upkeep: 2, color: 0x9a4a4a },
-  assembly: { name: 'Assembly Bay', short: 'YARD', desc: 'Builds ships from station metals and components at about half the shipyard price.', price: 30000, mats: { metals: 50, components: 20 }, time: 60, power: -6, crew: 3, storage: 0, berths: 0, upkeep: 6, color: 0xb0a860, unique: true },
+  assembly: { name: 'Shipyard', short: 'YARD', desc: 'Constructs ships purely from materials in station storage: no credits needed.', price: 30000, mats: { metals: 50, components: 20 }, time: 60, power: -6, crew: 3, storage: 0, berths: 0, upkeep: 6, color: 0xb0a860, unique: true },
   repair: { name: 'Repair Bay', short: 'REP', desc: 'Repairs your docked ships for free, using 1 Refined Metals per 40 hull.', price: 9000, mats: { metals: 15, components: 5 }, time: 25, power: -2, crew: 1, storage: 0, berths: 0, upkeep: 2, color: 0x5a9a6a, unique: true },
 };
 export const STATION_MODULE_IDS = Object.keys(STATION_MODULES) as StationModuleId[];

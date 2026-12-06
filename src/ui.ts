@@ -14,9 +14,9 @@ import {
 import { cargoUsed, Character, dist, GameState, Mission, Ship, Station } from './state';
 import { GAME_ACTS } from './actions';
 import { activeMissions, deadlineText, MAX_ACTIVE, MISSION_KINDS, missionTarget, offersAt, progressText } from './missions';
-import { inCoop, isOtherPilotShip, pilotName } from './sim';
+import { canBuildShip, inCoop, isOtherPilotShip, pilotName } from './sim';
 import { isOwned, ownedStations, stationDef } from './stations';
-import { foundCard, staffAssignButton, stationModal, stationPanel, stationRows, stationSummary, storageTab } from './stationUI';
+import { foundCard, shipMatsHtml, staffAssignButton, stationModal, stationPanel, stationRows, stationSummary, storageTab } from './stationUI';
 
 export type Modal = null | 'title' | 'dock' | 'char' | 'map' | 'missions' | 'saves' | 'help' | 'gameover' | 'station';
 
@@ -593,8 +593,9 @@ function dockScreen(c: Ctl) {
   } else if (c.dockTab === 'contracts') {
     body = contractsTab(s, st);
   } else if (c.dockTab === 'shipyard') {
-    body = `<h3>Ships for sale</h3><table><tr><th>Class</th><th class="num">Hull</th><th class="num">Shield</th><th class="num">Speed</th><th class="num">Cargo</th><th class="num">Mining</th><th class="num">Crew</th><th class="num">Price</th><th></th></tr>
-      ${(Object.keys(SHIP_CLASSES) as ShipClass[]).map(k => { const d = SHIP_CLASSES[k]; return `<tr><td><b>${d.name}</b><br><span class="dim">${d.desc}</span></td><td class="num">${d.hull}</td><td class="num">${d.shield}</td><td class="num">${d.speed}</td><td class="num">${d.cargo}</td><td class="num">${d.mining || '—'}</td><td class="num">${d.crewMax}</td><td class="num">${fmt(d.price)}</td><td><button data-act="buyship" data-arg="${k}" ${s.credits >= d.price ? '' : 'disabled'}>Buy</button></td></tr>`; }).join('')}</table>`;
+    body = `<h3>Ships for sale</h3><table><tr><th>Class</th><th class="num">Hull</th><th class="num">Shield</th><th class="num">Speed</th><th class="num">Cargo</th><th class="num">Mining</th><th class="num">Crew</th><th>Materials in yard</th><th class="num">Price</th><th></th></tr>
+      ${(Object.keys(SHIP_CLASSES) as ShipClass[]).map(k => { const d = SHIP_CLASSES[k]; return `<tr><td><b>${d.name}</b><br><span class="dim">${d.desc}</span></td><td class="num">${d.hull}</td><td class="num">${d.shield}</td><td class="num">${d.speed}</td><td class="num">${d.cargo}</td><td class="num">${d.mining || '—'}</td><td class="num">${d.crewMax}</td><td>${shipMatsHtml(st, k)}</td><td class="num">${fmt(d.price)}</td><td><button data-act="buyship" data-arg="${k}" ${s.credits >= d.price && canBuildShip(st, k) ? '' : 'disabled'}>Buy</button></td></tr>`; }).join('')}</table>
+      <p class="dim">A ship can only be bought once the yard has every material to build it in stock. New ships come with a captain.</p>`;
     if (ps) {
       body += `<div class="cols" style="margin-top:10px"><div><h3>Modules for ${esc(ps.name)}</h3>
         ${(Object.keys(MODULES) as ModuleId[]).map(m => { const lvl = ps.modules[m]; const price = MODULES[m].basePrice * (lvl + 1); return `<div class="row card"><span>${MODULES[m].name} <b>Mk${lvl + 1}</b><br><span class="dim">${MODULES[m].desc}</span></span>${lvl < MAX_MODULE_LEVEL ? `<button data-act="module" data-arg="${m}" ${s.credits >= price ? '' : 'disabled'}>Upgrade ${fmt(price)} cr</button>` : '<span class="dim">MAX</span>'}</div>`; }).join('')}

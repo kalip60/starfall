@@ -6,9 +6,9 @@ import {
   FactionId, FOUND_COST, Good, GOOD_IDS, GOODS, SHIP_CLASSES, ShipClass, STATION_CELL, STATION_GRID_R, STATION_MODULES,
   StationModuleId, STATION_TYPES, StationTypeDef, TURRET_GUNS,
 } from './data';
-import { boardShip, captainIds, charById, fxQueue, hostile, playerChar, priceToBuy, priceToSell, shipById, shipStats, stationById, stationSells } from './sim';
+import { captainIds, charById, fxQueue, hostile, launchNewShip, priceToBuy, priceToSell, shipById, shipMatsMissing, shipStats, stationById, stationSells } from './sim';
 import {
-  cargoUsed, Character, dist, emptyGoods, FactionAI, GameState, log, makeShip, newId, OwnedStation, Ship, Station, StationCell,
+  cargoUsed, Character, dist, emptyGoods, FactionAI, GameState, log, newId, OwnedStation, Ship, Station, StationCell,
 } from './state';
 
 export type OwnStation = Station & { own: OwnedStation };
@@ -352,25 +352,19 @@ export function stationUnload(s: GameState, ship: Ship, st: Station, g: Good, qt
   return n;
 }
 
-// ---------- ship assembly ----------
+// ---------- ship construction: a station Shipyard builds ships from stored materials, no credits ----------
+/** What an NPC faction pays to build a ship at its own station: the class materials, plus credits that pace its fleet. */
 export function assemblyCost(cls: ShipClass) {
-  const p = SHIP_CLASSES[cls].price;
-  return { credits: Math.round(p * 0.45), metals: Math.ceil(p / 1500), components: Math.ceil(p / 3000) };
+  return { credits: Math.round(SHIP_CLASSES[cls].price * 0.45), mats: SHIP_CLASSES[cls].mats };
 }
 export function assembleShip(s: GameState, st: Station | undefined, cls: ShipClass): string | null {
   if (!isOwned(st) || !SHIP_CLASSES[cls]) return null;
-  if (!hasModule(st, 'assembly')) return 'This station needs a working Assembly Bay.';
-  const c = assemblyCost(cls);
-  if (s.credits < c.credits) return 'Not enough credits.';
-  if (st.stock.metals < c.metals || st.stock.components < c.components) return `Needs ${c.metals} Refined Metals and ${c.components} Components in station storage.`;
-  s.credits -= c.credits; s.stats.spent += c.credits; st.own.fin.exp += c.credits;
-  st.stock.metals -= c.metals; st.stock.components -= c.components;
-  const ship = makeShip(s, cls, 'player', 'owned', st.sector, st.x, st.y);
-  ship.dockedAt = st.id; ship.order = { type: 'dock', stationId: st.id };
-  s.ships.push(ship);
-  log(s, `${st.name} rolled out the ${SHIP_CLASSES[cls].name} "${ship.name}". It needs crew before it can operate.`, 'good');
-  const pc = playerChar(s);
-  if (pc && s.playerShipId == null && pc.stationId === st.id) boardShip(s, ship);
+  if (!hasModule(st, 'assembly')) return `This station needs a working ${STATION_MODULES.assembly.name} module.`;
+  const missing = shipMatsMissing(st, cls);
+  if (Object.keys(missing).length) return `Still needs ${matsText(missing)} in station storage.`;
+  const ship = launchNewShip(s, st, cls);
+  const cap = charById(s, ship.crew[0]);
+  log(s, `${st.name} rolled out the ${SHIP_CLASSES[cls].name} "${ship.name}"${cap && cap.id !== s.playerCharId ? `, captained by ${cap.name}` : ''}.`, 'good');
   return null;
 }
 
