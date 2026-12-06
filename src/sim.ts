@@ -88,6 +88,27 @@ export function spawnCaptain(s: GameState, name: string, bg: BackgroundId, cls: 
   s.chars.push(pc); s.ships.push(ship);
   return { charId: pc.id, shipId: ship.id };
 }
+/** Co-op session: true while other humans are connected (on a guest, the host counts as one). */
+export const inCoop = (s: GameState) => !!s.pilots?.some(p => p.online);
+/**
+ * Co-op: a captain who lost their ship launches a free fighter from the station they're at (or the first
+ * friendly one), so nobody sits out the session stranded and broke.
+ */
+export function respawnPilot(s: GameState): string | null {
+  if (!inCoop(s)) return 'Respawning is only available in co-op.';
+  if (playerShip(s)) return 'You already have a ship.';
+  const pc = playerChar(s); if (!pc) return null;
+  const at = stationById(s, pc.stationId);
+  const home = at && !hostile(s, 'player', at.faction) ? at : s.stations.find(st => !hostile(s, 'player', st.faction)) ?? s.stations[0];
+  const a = rand(0, Math.PI * 2);
+  const ship = makeShip(s, 'fighter', 'player', 'owned', home.sector, home.x + Math.cos(a) * 280, home.y + Math.sin(a) * 280);
+  ship.name = `${pc.name.split(' ')[0]}'s ${pick(SHIP_NAMES)}`.slice(0, 28);
+  ship.crew = [pc.id]; pc.shipId = ship.id; pc.stationId = null;
+  s.ships.push(ship);
+  s.playerShipId = ship.id;
+  log(s, `${pc.name} launches from ${home.name} in a replacement fighter, the ${ship.name}.`, 'event');
+  return null;
+}
 
 export function hostile(s: GameState, a: FactionId, b: FactionId): boolean {
   if (a === b) return false;
@@ -540,7 +561,8 @@ export function killChar(s: GameState, c: Character, msg: string) {
 
 function succession(s: GameState, dead: Character) {
   const others = captainIds(s);
-  const cands = s.chars.filter(c => (c.shipId != null || c.stationId != null) && !others.has(c.id));
+  // crew aboard another player's ship can't inherit: the heir would take that ship from under them
+  const cands = s.chars.filter(c => (c.shipId != null || c.stationId != null) && !others.has(c.id) && !(c.shipId != null && isOtherPilotShip(s, c.shipId)));
   if (!cands.length && s.pilots?.some(p => p.online)) {
     // co-op: the session goes on; the host loop gives this player a new captain
     s.playerShipId = null;

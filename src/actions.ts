@@ -3,7 +3,7 @@
 import { Good, ModuleId, Role, ShipClass, StationModuleId, WeaponId } from './data';
 import {
   boardShip, buyFromStation, buyModule, buyShip, buyWeapon, captainIds, charById, dismiss, hire, hostile, isCrewed,
-  isOtherPilotShip, ownedShips, pilotName, playerChar, playerShip, repairShip, sellToStation, setOrder, shipById,
+  isOtherPilotShip, ownedShips, pilotName, playerChar, playerShip, repairShip, respawnPilot, sellToStation, setOrder, shipById,
   stationById, transferCrew, tryDock, undockPlayer,
 } from './sim';
 import { dist, GameState, Ship, Station } from './state';
@@ -15,7 +15,7 @@ import {
 
 /** Actions that change the shared world (as opposed to camera, menus and other local UI). */
 export const GAME_ACTS = new Set([
-  'manual', 'dock', 'undock', 'buy', 'sell', 'buyship', 'module', 'weapon', 'repair', 'repairother', 'hire', 'dismiss',
+  'manual', 'respawn', 'dock', 'undock', 'buy', 'sell', 'buyship', 'module', 'weapon', 'repair', 'repairother', 'hire', 'dismiss',
   'board', 'orderone', 'fleet', 'fleet-attack', 'ap-follow', 'ap-attack', 'ap-dock', 'ap-goto', 'ap-sector',
   'order', 'role', 'xfer', 'm-accept', 'm-abandon',
   'st-found', 'st-build', 'st-demolish', 'st-toggle', 'st-rush', 'st-rule', 'st-price', 'st-staff', 'st-manager', 'st-hire',
@@ -31,6 +31,7 @@ export function gameAction(s: GameState, act: string, arg: string, x = ''): stri
   const busy = (sh: Ship) => `${pilotName(s, sh.id)} is in command of the ${sh.name}.`;
   switch (act) {
     case 'manual': if (ps) { ps.autopilot = false; ps.order = { type: 'idle' }; } return null;
+    case 'respawn': return respawnPilot(s);
     case 'dock': return tryDock(s);
     case 'undock': undockPlayer(s); return null;
     case 'buy': case 'sell': {
