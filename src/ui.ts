@@ -16,6 +16,7 @@ import { GAME_ACTS } from './actions';
 import { activeMissions, deadlineText, MAX_ACTIVE, MISSION_KINDS, missionTarget, offersAt, progressText } from './missions';
 import { isOtherPilotShip, pilotName } from './sim';
 import { isOwned, ownedStations, stationDef } from './stations';
+import { orderSelect, pickRow, renderRoster, RosterFilter, toggleAll, toggleFilter } from './roster';
 import { foundCard, staffAssignButton, stationModal, stationPanel, stationRows, stationSummary, storageTab } from './stationUI';
 
 export type Modal = null | 'title' | 'dock' | 'char' | 'map' | 'missions' | 'saves' | 'help' | 'gameover' | 'station';
@@ -31,6 +32,11 @@ export interface Ctl {
   /** Your station shown in the 'station' modal, and the grid slot selected in its layout editor. */
   stationId: number | null;
   cellSel: { x: number; y: number } | null;
+  /** Organization roster: ships selected for bulk orders, the shift-click anchor, expanded rows, and the active problem filter. */
+  fleetSel: Set<number>;
+  rosterAnchor: number | null;
+  rosterOpen: Set<number>;
+  rosterFilter: RosterFilter | null;
   newBg: BackgroundId;
   newName: string;
   startNew(name: string, bg: BackgroundId): void;
@@ -138,25 +144,15 @@ export function renderHUD(c: Ctl) {
     </span>`);
 
   // left: organization
-  const ships = ownedShips(s);
-  let L = `<h3>Organization · ${ships.length} ship${ships.length === 1 ? '' : 's'}</h3>`;
-  const orderOpts: [string, string][] = [['idle', 'Hold / Idle'], ['follow', 'Follow me'], ['mine', 'Auto-mine & sell'], ['trade', 'Auto-trade'], ['patrol', 'Patrol system'], ['dock', 'Dock nearest'],
-    ...ownedStations(s).map(st => ['supply:' + st.id, 'Supply ' + esc(st.name)] as [string, string])];
-  for (const sh of ships) {
+  let L = renderRoster(c, sh => {
     const st = shipStats(s, sh); const me = sh.id === s.playerShipId;
-    const ord = sh.order.type === 'supply' ? 'supply:' + sh.order.stationId : sh.order.type;
-    L += `<div class="ship-row ${me ? 'me' : ''}">
-      <div class="row"><span class="name" data-act="selship" data-arg="${sh.id}">${me ? '★ ' : ''}${esc(sh.name)}</span><span class="dim">${SHIP_CLASSES[sh.cls].name}</span></div>
-      <div class="row dim"><span>${s.sectors[sh.sector].name}</span><span>Crew ${sh.crew.length}/${SHIP_CLASSES[sh.cls].crewMax} · Cargo ${Math.floor(cargoUsed(sh.cargo))}/${st.cargoMax}</span></div>
+    return `<div class="ship-row rs-card ${me ? 'me' : ''}">
+      <div class="row dim"><span>${SHIP_CLASSES[sh.cls].name}</span><span>Crew ${sh.crew.length}/${SHIP_CLASSES[sh.cls].crewMax} · Cargo ${Math.floor(cargoUsed(sh.cargo))}/${st.cargoMax}</span></div>
       ${bar('shield', sh.shield, st.shieldMax)}${bar('hull', sh.hull, st.hullMax)}
       <div class="row"><span>${orderLabel(s, sh)}</span>
-      ${me ? (sh.autopilot ? `<button data-act="manual">Take control</button>` : '') : isOtherPilotShip(s, sh.id) ? `<span class="coop">👤 ${esc(pilotName(s, sh.id) ?? '')}</span>` : `<select data-change="order" data-arg="${sh.id}">
-        ${orderOpts.map(([v, l]) => `<option value="${v}" ${ord === v ? 'selected' : ''}>${l}</option>`).join('')}
-        ${!orderOpts.some(([v]) => v === ord) ? `<option selected>${ord}</option>` : ''}
-      </select>`}</div>
+      ${me ? (sh.autopilot ? `<button data-act="manual">Take control</button>` : '') : isOtherPilotShip(s, sh.id) ? '' : orderSelect(s, sh)}</div>
     </div>`;
-  }
-  if (ships.some(sh => sh.id !== s.playerShipId && !isOtherPilotShip(s, sh.id))) L += `<div class="actions"><span class="dim">Fleet:</span><button data-act="fleet" data-arg="follow">All follow</button><button data-act="fleet" data-arg="mine">All mine</button><button data-act="fleet" data-arg="trade">All trade</button><button data-act="fleet" data-arg="dock">All dock</button></div>`;
+  });
   L += stationRows(s);
   const act = activeMissions(s);
   if (act.length) {
@@ -220,11 +216,14 @@ function renderTarget(c: Ctl): string {
       <div class="dim">Shield ${Math.round(t.shield)}/${Math.round(st.shieldMax)} · Hull ${Math.round(t.hull)}/${Math.round(st.hullMax)}</div>
       <div>Activity: ${orderLabel(s, t)}</div>`;
     if (owned) h += shipDetail(s, t, true);
+    const flownByOther = owned && !me && isOtherPilotShip(s, t.id);
+    if (owned && !me && !flownByOther) h += `<div class="row" style="margin-top:6px"><span>Order</span>${orderSelect(s, t)}</div>`;
     h += `<div class="actions">`;
-    if (owned && !me && isOtherPilotShip(s, t.id)) h += `<span class="coop">👤 Flown by ${esc(pilotName(s, t.id) ?? '')}</span> `;
+    if (flownByOther) h += `<span class="coop">👤 Flown by ${esc(pilotName(s, t.id) ?? '')}</span> `;
     else if (owned && !me) h += `<button data-act="board" data-arg="${t.id}">Transfer aboard</button><button data-act="orderone" data-arg="${t.id}:follow">Follow me</button>`;
     if (!owned && ps) h += `<button data-act="ap-follow" data-arg="${t.id}">Autopilot: follow</button>`;
     if (!owned && ps && hostileTo) h += `<button data-act="ap-attack" data-arg="${t.id}">Autopilot: attack</button>`;
+    if (!owned && hostileTo && c.fleetSel.size) h += `<button data-act="orders" data-arg="${[...c.fleetSel].join(',')}" data-x="attack:${t.id}">Selected (${c.fleetSel.size}): attack</button>`;
     if (ownedShips(s).length > 1 && !owned) h += `<button data-act="fleet-attack" data-arg="${t.id}">Fleet: attack</button>`;
     h += `<button data-act="desel">Clear</button></div>`;
     return h;
@@ -695,6 +694,11 @@ export function bindUI(c: Ctl, refresh: () => void) {
       case 'mute': audio.toggleMute(); break;
       case 'tab': c.dockTab = arg as Ctl['dockTab']; break;
       case 'desel': c.sel = null; break;
+      case 'rs-pick': if (s) pickRow(c, +arg, e); break;
+      case 'rs-exp': if (c.rosterOpen.has(+arg)) c.rosterOpen.delete(+arg); else c.rosterOpen.add(+arg); break;
+      case 'rs-filter': if (s) toggleFilter(c, arg as RosterFilter); break;
+      case 'rs-all': if (s) toggleAll(c); break;
+      case 'rs-clear': c.fleetSel.clear(); c.rosterAnchor = null; break;
       case 'selship': {
         const sh = shipById(s!, +arg); c.sel = { kind: 'ship', id: +arg };
         if (sh) { c.mapSel = sh.sector; if (sh.id === s!.playerShipId) c.sel = null; }
@@ -755,6 +759,7 @@ export function bindUI(c: Ctl, refresh: () => void) {
         if (act === 'undock') c.modal = null;
         if (act === 'board') c.sel = null;
         if (act === 'ap-sector') c.modal = null;
+        if (act === 'orders') c.rosterFilter = null; // keep the ships just ordered in view
         c.act(act, arg, x);
       }
     }
@@ -770,7 +775,7 @@ export function bindUI(c: Ctl, refresh: () => void) {
   document.addEventListener('change', e => {
     const el = e.target as HTMLInputElement; const act = el.dataset.change; if (!act || !c.s) return;
     const v = el.type === 'checkbox' ? (el.checked ? '1' : '0') : el.value;
-    if (GAME_ACTS.has(act) && v !== '') c.act(act, el.dataset.arg!, v);
+    if (GAME_ACTS.has(act) && v !== '') { c.act(act, el.dataset.arg!, v); if (act === 'orders') c.rosterFilter = null; }
     el.blur();
     refresh();
   });

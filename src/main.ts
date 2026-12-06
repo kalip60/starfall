@@ -8,6 +8,7 @@ import { dist, GameState, newGame } from './state';
 import { bindUI, Ctl, renderHUD, renderMinimap, renderModal, toast } from './ui';
 import { gameAction } from './actions';
 import { Net } from './net';
+import { resetRoster } from './roster';
 
 const SIM_DT = 1 / 30;
 const keys = new Set<string>();
@@ -17,11 +18,12 @@ async function main() {
   await r.init(document.getElementById('game')!);
 
   const ctl: Ctl = {
-    s: null, r, sel: null, mapSel: 0, modal: 'title', dockTab: 'market', stationId: null, cellSel: null, newBg: 'military', newName: 'Ash Calloway',
+    s: null, r, sel: null, mapSel: 0, modal: 'title', dockTab: 'market', stationId: null, cellSel: null,
+    fleetSel: new Set(), rosterAnchor: null, rosterOpen: new Set(), rosterFilter: null, newBg: 'military', newName: 'Ash Calloway',
     get net() { return net.view; },
     startNew(name, bg: BackgroundId) {
       net.stop();
-      this.s = newGame(name, bg); this.sel = null; this.modal = 'help'; r.reset();
+      this.s = newGame(name, bg); this.sel = null; resetRoster(this); this.modal = 'help'; r.reset();
       saveGame(this.s, 'auto', name);
     },
     load(slot: Slot) {
@@ -30,7 +32,7 @@ async function main() {
       if (!s) { toast('Could not load save.'); return; }
       net.stop();
       for (const p of s.pilots ?? []) p.online = false;
-      this.s = s; this.sel = null; this.modal = s.gameOver ? 'gameover' : null; r.reset();
+      this.s = s; this.sel = null; resetRoster(this); this.modal = s.gameOver ? 'gameover' : null; r.reset();
       toast(`Loaded ${slot === 'auto' ? 'autosave' : 'slot ' + slot}.`, 'info');
     },
     save(slot: Slot) {
@@ -45,7 +47,7 @@ async function main() {
     },
     hostCoop() { net.host(); refresh(); },
     stopCoop() {
-      if (net.view.role === 'guest') { this.s = null; this.sel = null; this.modal = 'title'; }
+      if (net.view.role === 'guest') { this.s = null; this.sel = null; resetRoster(this); this.modal = 'title'; }
       net.stop(); refresh();
     },
     joinCoop(code) {
@@ -55,8 +57,8 @@ async function main() {
   };
   const net = new Net({
     getState: () => ctl.s,
-    onJoined(s) { ctl.s = s; ctl.sel = null; ctl.modal = null; r.reset(); toast(`Joined co-op session ${net.view.code}.`, 'info'); refresh(); },
-    onLeft(reason) { ctl.s = null; ctl.sel = null; ctl.modal = 'title'; toast(reason); refresh(); },
+    onJoined(s) { ctl.s = s; ctl.sel = null; resetRoster(ctl); ctl.modal = null; r.reset(); toast(`Joined co-op session ${net.view.code}.`, 'info'); refresh(); },
+    onLeft(reason) { ctl.s = null; ctl.sel = null; resetRoster(ctl); ctl.modal = 'title'; toast(reason); refresh(); },
     afterSnapshot(s) { r.record(s); },
     changed: () => refresh(),
   });

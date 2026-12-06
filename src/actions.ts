@@ -17,7 +17,7 @@ import {
 export const GAME_ACTS = new Set([
   'manual', 'dock', 'undock', 'buy', 'sell', 'buyship', 'module', 'weapon', 'repair', 'repairother', 'hire', 'dismiss',
   'board', 'orderone', 'fleet', 'fleet-attack', 'ap-follow', 'ap-attack', 'ap-dock', 'ap-goto', 'ap-sector',
-  'order', 'role', 'xfer', 'm-accept', 'm-abandon',
+  'order', 'orders', 'role', 'xfer', 'm-accept', 'm-abandon',
   'st-found', 'st-build', 'st-demolish', 'st-toggle', 'st-rush', 'st-rule', 'st-price', 'st-staff', 'st-manager', 'st-hire',
   'st-load', 'st-unload', 'st-ship', 'st-rename',
 ]);
@@ -58,6 +58,18 @@ export function gameAction(s: GameState, act: string, arg: string, x = ''): stri
       return null;
     }
     case 'fleet': for (const sh of ownedShips(s)) if (sh.id !== s.playerShipId && mine(sh)) applyOrder(s, sh, arg); return null;
+    // bulk order for a roster selection: arg is the ship ids (comma separated), x the order
+    case 'orders': {
+      const v = x; let uncrewed = 0, n = 0;
+      for (const id of arg.split(',').map(Number)) {
+        const sh = shipById(s, id);
+        if (!sh || sh.faction !== 'player' || sh.id === s.playerShipId || !mine(sh)) continue;
+        applyOrder(s, sh, v);
+        if (!isCrewed(s, sh)) uncrewed++;
+        n++;
+      }
+      return uncrewed ? `${uncrewed} of ${n} ship${n === 1 ? '' : 's'} ha${uncrewed === 1 ? 's' : 've'} no crew — hire someone at a station.` : null;
+    }
     case 'fleet-attack': for (const sh of ownedShips(s)) if (sh.id !== s.playerShipId && mine(sh)) setOrder(s, sh, { type: 'attack', id: +arg }); return null;
     case 'ap-follow': if (ps) { autoUndock(s); setOrder(s, ps, { type: 'follow', id: +arg }); } return null;
     case 'ap-attack': if (ps) { autoUndock(s); setOrder(s, ps, { type: 'attack', id: +arg }); } return null;
@@ -107,6 +119,9 @@ function applyOrder(s: GameState, sh: Ship, v: string): string | null {
     let best: Station | undefined, bd = Infinity;
     for (const st of s.stations) { if (hostile(s, 'player', st.faction)) continue; const d = st.sector === sh.sector ? dist(sh.x, sh.y, st.x, st.y) : 1e6; if (d < bd) { bd = d; best = st; } }
     if (best) setOrder(s, sh, { type: 'dock', stationId: best.id });
+  } else if (v.startsWith('attack:')) {
+    const t = shipById(s, +v.slice(7));
+    if (t && hostile(s, 'player', t.faction)) setOrder(s, sh, { type: 'attack', id: t.id });
   } else if (v.startsWith('supply:')) {
     const st = stationById(s, +v.slice(7));
     if (!isOwned(st)) return 'Not your station.';
