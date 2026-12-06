@@ -18,7 +18,7 @@ async function main() {
   await r.init(document.getElementById('game')!);
 
   const ctl: Ctl = {
-    s: null, r, sel: null, mapSel: 0, modal: 'title', dockTab: 'market', stationId: null, cellSel: null,
+    s: null, r, sel: null, mapSel: 0, modal: 'title', dockTab: 'market', stationId: null, cellSel: null, fireAt: null,
     fleetSel: new Set(), rosterAnchor: null, rosterOpen: new Set(), rosterFold: new Set(), rosterFilter: null, newBg: 'military', newName: 'Ash Calloway',
     get net() { return net.view; },
     startNew(name, bg: BackgroundId) {
@@ -147,7 +147,9 @@ async function main() {
       // Flying: left button fires. Clicking a station/asteroid/neutral ship only selects it;
       // clicking empty space keeps the current target so you don't lose it every shot.
       const pickedShip = picked?.kind === 'ship' ? s.ships.find(o => o.id === picked.id) : undefined;
-      const friendly = !!picked && (picked.kind !== 'ship' || !pickedShip || !hostile(s, 'player', pickedShip.faction));
+      const pickedSt = picked?.kind === 'station' ? s.stations.find(o => o.id === picked.id) : undefined;
+      const foe = pickedShip ? hostile(s, 'player', pickedShip.faction) : pickedSt ? hostile(s, 'player', pickedSt.faction) || ctl.fireAt === pickedSt.id : false;
+      const friendly = !!picked && (picked.kind === 'ship' || picked.kind === 'station' ? !foe : true);
       if (picked) ctl.sel = picked;
       mouseFire = !friendly;
     } else ctl.sel = picked;
@@ -221,7 +223,8 @@ async function main() {
       brake: keys.has('x'),
       fire: keys.has(' ') || mouseFire, use: keys.has('r'),
       aim: null,
-      targetId: ctl.sel?.kind === 'ship' ? ctl.sel.id : null,
+      // a friendly station you opened fire on takes your shots (hostile ones always do)
+      targetId: ctl.sel?.kind === 'ship' || (ctl.sel?.kind === 'station' && ctl.fireAt === ctl.sel.id) ? ctl.sel.id : null,
     };
     // firing with no ship targeted locks onto the one the guns picked, so the lead marker shows
     if (input.fire && !ctl.modal && ps && ps.dockedAt == null && input.targetId == null) {

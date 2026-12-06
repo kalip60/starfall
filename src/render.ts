@@ -1,7 +1,7 @@
 import { Application, Container, Graphics, Sprite, Text, Texture } from 'pixi.js';
 import { BoomStyle, FACTIONS, GOODS, SHIP_CLASSES, SHIP_FX, STATION_CELL, STATION_MODULES, STATION_TYPES, ShipClass, StationModuleId, TURRETS, WEAPONS } from './data';
 import { GameState, Ship, Station } from './state';
-import { isModular, OwnStation, stationSize } from './stations';
+import { cellMaxHp, cellPos, isCharter, isModular, OwnStation, stationSize } from './stations';
 import { firingSolution, Fx, isOtherPilotShip, pilotName, playerChar, playerShip, shipStats } from './sim';
 import { ASTEROID_VARIANTS, lightMaps, loadAssets, PLANET_VARIANTS, tex, WRECK_VARIANTS } from './assets';
 import { LightRig } from './lighting';
@@ -19,8 +19,6 @@ const ENGINES: Record<ShipClass, [number, number, number][]> = {
   battleship: [[-96, -24.5, 1.15], [-97, -8, 1.05], [-97, 8, 1.05], [-96, 24.5, 1.15]],
 };
 const EXPLOSION_FIRE = [0xffd27a, 0xff8a3d, 0xff5a3d, 0xffffff];
-/** Station art is drawn so that radius 80 in the SVG equals STATION_TYPES[t].size 80. */
-const STATION_ART_RADIUS = 80;
 
 function seeded(seed: number) { let x = Math.sin(seed) * 10000; return () => { x = Math.sin(x * 12.9898 + 78.233) * 43758.5453; return x - Math.floor(x); }; }
 function brighten(c: number, f: number) {
@@ -55,10 +53,10 @@ export class Renderer {
   nebula = new Container();
   world = new Container();
   staticLayer = new Container();
-  /** Player-built stations: redrawn whenever a station's layout changes (see ownSig). */
+  /** Stations, all built from modules: redrawn whenever a station's layout changes (see ownSig). */
   ownLayer = new Container();
   private ownSig = '';
-  private ownAnim: { stId: number; x: number; y: number; kind: 'turret' | 'drones' | 'build'; obj: Container | Graphics }[] = [];
+  private ownAnim: { stId: number; x: number; y: number; kind: 'turret' | 'drones' | 'build'; obj: Container | Graphics; dmg?: boolean }[] = [];
   dynLayer = new Container();
   smokeLayer = new Container();
   fxLayer = new Container();
@@ -137,9 +135,6 @@ export class Renderer {
     return { x: p.x + (sh.x - p.x) * k, y: p.y + (sh.y - p.y) * k, a: p.a + da * k };
   }
   vortices: Sprite[] = [];
-  hubs: Container[] = [];
-  /** Station bodies and their light rigs (hubs spin, so rigs update every frame). */
-  stationRigs: { body: Container; rig: LightRig }[] = [];
   particles: Particle[] = [];
 
   async init(parent: HTMLElement) {
@@ -180,7 +175,7 @@ export class Renderer {
     this.ownLayer.removeChildren().forEach(c => c.destroy({ children: true }));
     this.ownSig = ''; this.ownAnim = [];
     for (const [k, v] of this.sprites) { v.destroy({ children: true }); this.sprites.delete(k); }
-    this.shipViews.clear(); this.shieldFlash.clear(); this.vortices = []; this.hubs = []; this.stationRigs = [];
+    this.shipViews.clear(); this.shieldFlash.clear(); this.vortices = [];
     // effects left over from the system we just left
     this.particles = []; this.pending = []; this.shake = 0; this.fxPool.begin(); this.fxPool.end(); this.smokePool.begin(); this.smokePool.end();
     this.dynLayer.removeChildren();
@@ -223,25 +218,7 @@ export class Renderer {
       this.vortices.push(v);
       this.staticLayer.addChild(c);
     }
-    // stations
-    for (const st of s.stations.filter(x => x.sector === sec.id && !x.own)) {
-      const c = new Container(); c.position.set(st.x, st.y);
-      const col = FACTIONS[st.faction].color, size = STATION_TYPES[st.type].size;
-      const body = new Container(); body.scale.set(size / STATION_ART_RADIUS);
-      const hull = new Sprite(tex(`station_${st.type}`)); hull.anchor.set(0.5);
-      const trim = new Sprite(tex(`station_${st.type}_trim`)); trim.anchor.set(0.5); trim.tint = col;
-      const rig = new LightRig(lightMaps(`station_${st.type}`), 0.9);
-      body.addChild(hull, trim, rig);
-      body.rotation = (st.id * 1.37) % (Math.PI * 2);
-      rig.update(body.rotation); this.stationRigs.push({ body, rig });
-      if (st.type === 'hub') this.hubs.push(body);
-      const t = new Text({ text: st.name, style: { fill: col, fontSize: 17, fontFamily: 'Consolas, monospace', fontWeight: 'bold', dropShadow: { color: 0x000000, blur: 3, distance: 0, alpha: 1 } } });
-      t.anchor.set(0.5); t.y = size + 30;
-      const t2 = new Text({ text: `${STATION_TYPES[st.type].name} · ${FACTIONS[st.faction].short}`, style: { fill: 0x8899aa, fontSize: 13, fontFamily: 'Consolas, monospace' } });
-      t2.anchor.set(0.5); t2.y = size + 50;
-      c.addChild(body, t, t2);
-      this.staticLayer.addChild(c);
-    }
+    // stations are all modular: see updateOwnStations
     this.builtSector = this.viewSector;
   }
 
@@ -292,7 +269,7 @@ export class Renderer {
     if (ps) { this.viewSector = ps.sector; const pp = this.pose(ps); this.cam.x = pp.x; this.cam.y = pp.y; }
     else if (pc?.stationId != null) { const st = s.stations.find(x => x.id === pc.stationId); if (st) { this.viewSector = st.sector; this.cam.x = st.x; this.cam.y = st.y; } }
     if (this.builtSector !== this.viewSector) this.buildSector(s);
-    this.updateOwnStations(s);
+    this.updateOwnStations(s, dt);
 
     const W = this.app.screen.width, H = this.app.screen.height, z = this.cam.zoom;
     this.world.scale.set(z);
@@ -304,8 +281,6 @@ export class Renderer {
 
     // static animation
     for (const v of this.vortices) { v.rotation -= dt * 0.8; v.alpha = 0.75 + Math.sin(s.time * 3) * 0.2; }
-    for (const h of this.hubs) h.rotation += dt * 0.04;
-    for (const r of this.stationRigs) r.rig.update(r.body.rotation);
 
     const seen = new Set<string>();
     const sector = this.viewSector;
@@ -659,9 +634,10 @@ export class Renderer {
     return null;
   }
 
-  // ---------- player-built stations ----------
-  /** Rebuild the station graphics in view when any layout changes, then animate turrets, drones and construction. */
-  private updateOwnStations(s: GameState) {
+  // ---------- stations ----------
+  /** Rebuild the station graphics in view when any layout changes, then animate turrets, drones, construction
+   *  and battle damage. */
+  private updateOwnStations(s: GameState, dt: number) {
     const mine = s.stations.filter(st => st.sector === this.viewSector && isModular(st)) as OwnStation[];
     const sig = mine.map(st => st.id + st.name + ':' + st.own.cells.map(c => `${c.x},${c.y},${c.mod},${c.built ? 1 : 0}${c.on ? 1 : 0}`).join(';')).join('|');
     if (sig !== this.ownSig) {
@@ -675,6 +651,19 @@ export class Renderer {
       const st = s.stations.find(x => x.id === a.stId); if (!st?.own) continue;
       const c = st.own.cells.find(o => o.x === a.x && o.y === a.y); if (!c) continue;
       if (a.kind === 'turret') a.obj.rotation = c.a ?? -Math.PI / 2;
+      else if (a.kind === 'build' && c.built) {
+        // battle damage: a health bar, and smoke from badly hurt modules
+        const g = a.obj as Graphics, w = STATION_CELL * 0.8;
+        if (c.hp == null) { if (a.dmg) { g.clear(); a.dmg = false; } continue; }
+        g.clear(); a.dmg = true;
+        const k = Math.max(0, c.hp / cellMaxHp(st, c));
+        g.rect(-w / 2, w / 2 + 4, w, 5).fill({ color: 0x000000, alpha: 0.7 });
+        g.rect(-w / 2, w / 2 + 4, w * k, 5).fill(k < 0.35 ? 0xff5a4f : k < 0.7 ? 0xffb347 : 0x7be37b);
+        if (k < 0.6 && Math.random() < dt * (1 - k) * 6) {
+          const p = cellPos(st, c);
+          this.emit({ x: p.x + (Math.random() - 0.5) * 30, y: p.y + (Math.random() - 0.5) * 30, vx: (Math.random() - 0.5) * 12, vy: (Math.random() - 0.5) * 12, life: 1.6, max: 1.6, color: k < 0.3 ? 0x5a4a40 : 0x7a7470, size: 8, kind: 'smoke', grow: 1.8, sector: st.sector });
+        }
+      }
       else if (a.kind === 'drones') a.obj.rotation = c.on ? t * 0.9 + a.x : a.obj.rotation;
       else if (a.kind === 'build') {
         const g = a.obj as Graphics, d = STATION_MODULES[c.mod], w = STATION_CELL * 0.8;
@@ -723,7 +712,8 @@ export class Renderer {
     const size = stationSize(st);
     const t = new Text({ text: st.name, style: { fill: col, fontSize: 17, fontFamily: 'Consolas, monospace', fontWeight: 'bold', dropShadow: { color: 0x000000, blur: 3, distance: 0, alpha: 1 } } });
     t.anchor.set(0.5); t.y = size + 30;
-    const t2 = new Text({ text: `${st.faction === 'player' ? 'Your station' : `Modular station · ${FACTIONS[st.faction].short}`} · ${st.own.cells.filter(c => c.built).length} modules`, style: { fill: 0x8899aa, fontSize: 13, fontFamily: 'Consolas, monospace' } });
+    const kind = st.faction === 'player' ? 'Your station' : `${isCharter(st) ? STATION_TYPES[st.type].name : 'Modular station'} · ${FACTIONS[st.faction].short}`;
+    const t2 = new Text({ text: `${kind} · ${st.own.cells.filter(c => c.built).length} modules`, style: { fill: 0x8899aa, fontSize: 13, fontFamily: 'Consolas, monospace' } });
     t2.anchor.set(0.5); t2.y = size + 50;
     root.addChild(t, t2);
     return root;

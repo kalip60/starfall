@@ -132,7 +132,9 @@ export const MODULES: Record<ModuleId, { name: string; desc: string; basePrice: 
 };
 export const MAX_MODULE_LEVEL = 3;
 
-/** 'custom' is a player-built modular station: its trade and production come from its modules (see stations.ts). */
+/** Every station is built from modules (see stations.ts). 'custom' ones were founded during play, by you or a faction;
+ *  the others are the factions' original charter stations, whose role sets their prebuilt modules, trade list and
+ *  population demand (consumes / passive). Their production comes from their modules like any other station. */
 export type StationType = 'outpost' | 'refinery' | 'hub' | 'shipyard' | 'custom';
 export interface Recipe { input: Partial<Record<Good, number>>; output: Partial<Record<Good, number>>; time: number }
 export interface StationTypeDef {
@@ -192,24 +194,34 @@ export interface StationModuleDef {
   /** Power produced (+) or drawn (-). */ power: number;
   /** Workers needed to run at full efficiency. */ crew: number;
   storage: number; berths: number; upkeep: number; color: number;
+  /** Hit points of the finished module. Losing the core destroys the station. */ hull: number;
   recipe?: Recipe; unique?: boolean;
 }
 export const STATION_MODULES: Record<StationModuleId, StationModuleDef> = {
-  core: { name: 'Command Core', short: 'CORE', desc: 'Docking, command and 300 storage. Every station is built around one.', price: 0, mats: {}, time: 0, power: 4, crew: 0, storage: 300, berths: 2, upkeep: 10, color: 0x6f8399, unique: true },
-  solar: { name: 'Solar Array', short: 'SOL', desc: '+6 power for the other modules.', price: 6000, mats: { metals: 10 }, time: 20, power: 6, crew: 0, storage: 0, berths: 0, upkeep: 1, color: 0x2f5fb0 },
-  storage: { name: 'Cargo Bay', short: 'BAY', desc: '+800 storage.', price: 5000, mats: { metals: 15 }, time: 20, power: -1, crew: 0, storage: 800, berths: 0, upkeep: 1, color: 0x8a7350 },
-  habitat: { name: 'Habitat Ring', short: 'HAB', desc: '+4 berths for station staff.', price: 9000, mats: { metals: 20, components: 5 }, time: 30, power: -2, crew: 0, storage: 0, berths: 4, upkeep: 2, color: 0x9aaab8 },
-  smelter: { name: 'Smelter', short: 'SME', desc: 'Refines 3 Ore + 1 Energy Cell into 1 Refined Metals.', price: 14000, mats: { metals: 25, components: 8 }, time: 40, power: -4, crew: 1, storage: 0, berths: 0, upkeep: 3, color: 0xb8643a, recipe: { input: { ore: 3, energy: 1 }, output: { metals: 1 }, time: 2.5 } },
-  fab: { name: 'Component Fab', short: 'FAB', desc: 'Turns 3 Silicon + 1 Energy Cell into 1 Component.', price: 20000, mats: { metals: 30, components: 12 }, time: 50, power: -5, crew: 2, storage: 0, berths: 0, upkeep: 4, color: 0x3a8fa8, recipe: { input: { silicon: 3, energy: 1 }, output: { components: 1 }, time: 4 } },
-  fuelcell: { name: 'Fuel Cell Plant', short: 'FCP', desc: 'Packs 1 Hydrogen into 2 Energy Cells.', price: 8000, mats: { metals: 12, components: 4 }, time: 30, power: -1, crew: 1, storage: 0, berths: 0, upkeep: 2, color: 0x4fae6a, recipe: { input: { hydrogen: 1 }, output: { energy: 2 }, time: 2 } },
-  cracker: { name: 'Ice Cracker', short: 'ICE', desc: 'Splits 2 Ice into 1 Hydrogen.', price: 7000, mats: { metals: 12, components: 3 }, time: 25, power: -2, crew: 1, storage: 0, berths: 0, upkeep: 2, color: 0x7cc4e0, recipe: { input: { ice: 2 }, output: { hydrogen: 1 }, time: 1.5 } },
-  drones: { name: 'Mining Drone Bay', short: 'DRN', desc: 'Drones strip asteroids within 1,800 m of the station (0.6 units/s).', price: 16000, mats: { metals: 20, components: 10 }, time: 40, power: -3, crew: 1, storage: 0, berths: 0, upkeep: 3, color: 0xa89040 },
-  tradeport: { name: 'Trade Port', short: 'PORT', desc: 'Opens the station to NPC traders and miners under your trade rules, and draws recruits.', price: 12000, mats: { metals: 20, components: 6 }, time: 30, power: -2, crew: 1, storage: 200, berths: 0, upkeep: 3, color: 0x4a6f9a, unique: true },
-  turret: { name: 'Defense Turret', short: 'GUN', desc: 'Heavy laser that fires on hostile ships within 850 m.', price: 10000, mats: { metals: 20, components: 8 }, time: 25, power: -2, crew: 0, storage: 0, berths: 0, upkeep: 2, color: 0x9a4a4a },
-  assembly: { name: 'Shipyard', short: 'YARD', desc: 'Constructs ships purely from materials in station storage: no credits needed.', price: 30000, mats: { metals: 50, components: 20 }, time: 60, power: -6, crew: 3, storage: 0, berths: 0, upkeep: 6, color: 0xb0a860, unique: true },
-  repair: { name: 'Repair Bay', short: 'REP', desc: 'Repairs your docked ships for free, using 1 Refined Metals per 40 hull.', price: 9000, mats: { metals: 15, components: 5 }, time: 25, power: -2, crew: 1, storage: 0, berths: 0, upkeep: 2, color: 0x5a9a6a, unique: true },
+  core: { name: 'Command Core', short: 'CORE', desc: 'Docking, command and 300 storage. Every station is built around one.', price: 0, mats: {}, time: 0, power: 4, crew: 0, storage: 300, berths: 2, upkeep: 10, color: 0x6f8399, hull: 3000, unique: true },
+  solar: { name: 'Solar Array', short: 'SOL', desc: '+6 power for the other modules.', price: 6000, mats: { metals: 10 }, time: 20, power: 6, crew: 0, storage: 0, berths: 0, upkeep: 1, color: 0x2f5fb0, hull: 500 },
+  storage: { name: 'Cargo Bay', short: 'BAY', desc: '+800 storage.', price: 5000, mats: { metals: 15 }, time: 20, power: -1, crew: 0, storage: 800, berths: 0, upkeep: 1, color: 0x8a7350, hull: 800 },
+  habitat: { name: 'Habitat Ring', short: 'HAB', desc: '+4 berths for station staff.', price: 9000, mats: { metals: 20, components: 5 }, time: 30, power: -2, crew: 0, storage: 0, berths: 4, upkeep: 2, color: 0x9aaab8, hull: 600 },
+  smelter: { name: 'Smelter', short: 'SME', desc: 'Refines 3 Ore + 1 Energy Cell into 1 Refined Metals.', price: 14000, mats: { metals: 25, components: 8 }, time: 40, power: -4, crew: 1, storage: 0, berths: 0, upkeep: 3, color: 0xb8643a, hull: 750, recipe: { input: { ore: 3, energy: 1 }, output: { metals: 1 }, time: 2.5 } },
+  fab: { name: 'Component Fab', short: 'FAB', desc: 'Turns 3 Silicon + 1 Energy Cell into 1 Component.', price: 20000, mats: { metals: 30, components: 12 }, time: 50, power: -5, crew: 2, storage: 0, berths: 0, upkeep: 4, color: 0x3a8fa8, hull: 750, recipe: { input: { silicon: 3, energy: 1 }, output: { components: 1 }, time: 4 } },
+  fuelcell: { name: 'Fuel Cell Plant', short: 'FCP', desc: 'Packs 1 Hydrogen into 2 Energy Cells.', price: 8000, mats: { metals: 12, components: 4 }, time: 30, power: -1, crew: 1, storage: 0, berths: 0, upkeep: 2, color: 0x4fae6a, hull: 600, recipe: { input: { hydrogen: 1 }, output: { energy: 2 }, time: 2 } },
+  cracker: { name: 'Ice Cracker', short: 'ICE', desc: 'Splits 2 Ice into 1 Hydrogen.', price: 7000, mats: { metals: 12, components: 3 }, time: 25, power: -2, crew: 1, storage: 0, berths: 0, upkeep: 2, color: 0x7cc4e0, hull: 600, recipe: { input: { ice: 2 }, output: { hydrogen: 1 }, time: 1.5 } },
+  drones: { name: 'Mining Drone Bay', short: 'DRN', desc: 'Drones strip asteroids within 1,800 m of the station (0.6 units/s).', price: 16000, mats: { metals: 20, components: 10 }, time: 40, power: -3, crew: 1, storage: 0, berths: 0, upkeep: 3, color: 0xa89040, hull: 650 },
+  tradeport: { name: 'Trade Port', short: 'PORT', desc: 'Opens the station to NPC traders and miners under your trade rules, and draws recruits.', price: 12000, mats: { metals: 20, components: 6 }, time: 30, power: -2, crew: 1, storage: 200, berths: 0, upkeep: 3, color: 0x4a6f9a, hull: 700, unique: true },
+  turret: { name: 'Defense Turret', short: 'GUN', desc: 'Heavy laser that fires on hostile ships within 850 m.', price: 10000, mats: { metals: 20, components: 8 }, time: 25, power: -2, crew: 0, storage: 0, berths: 0, upkeep: 2, color: 0x9a4a4a, hull: 900 },
+  assembly: { name: 'Shipyard', short: 'YARD', desc: 'Constructs ships purely from materials in station storage: no credits needed.', price: 30000, mats: { metals: 50, components: 20 }, time: 60, power: -6, crew: 3, storage: 0, berths: 0, upkeep: 6, color: 0xb0a860, hull: 1200, unique: true },
+  repair: { name: 'Repair Bay', short: 'REP', desc: 'Repairs your docked ships for free, using 1 Refined Metals per 40 hull, and patches battle damage to the station three times faster.', price: 9000, mats: { metals: 15, components: 5 }, time: 25, power: -2, crew: 1, storage: 0, berths: 0, upkeep: 2, color: 0x5a9a6a, hull: 700, unique: true },
 };
 export const STATION_MODULE_IDS = Object.keys(STATION_MODULES) as StationModuleId[];
+/** Modules a charter station of each role is built with (besides its core), placed around the core in this order. */
+export const CHARTER_MODULES: Record<Exclude<StationType, 'custom'>, StationModuleId[]> = {
+  outpost: ['storage', 'solar', 'fuelcell', 'tradeport', 'drones', 'storage', 'solar', 'habitat', 'storage', 'storage', 'solar', 'storage', 'turret', 'turret', 'turret'],
+  refinery: ['storage', 'smelter', 'solar', 'fab', 'tradeport', 'solar', 'storage', 'solar', 'habitat', 'storage', 'solar', 'storage', 'turret', 'turret', 'turret'],
+  hub: ['tradeport', 'storage', 'habitat', 'solar', 'storage', 'storage', 'habitat', 'solar', 'repair', 'storage', 'solar', 'storage', 'solar', 'storage', 'turret', 'turret', 'turret', 'turret'],
+  shipyard: ['assembly', 'storage', 'solar', 'repair', 'tradeport', 'solar', 'storage', 'habitat', 'solar', 'storage', 'solar', 'storage', 'turret', 'turret', 'turret', 'turret'],
+};
+/** Charter stations are built heavier than anything founded since: module hull multiplier. */
+export const CHARTER_HULL = 1.25;
 /** Founding a station: credits, plus materials carried in the founding ship's hold. */
 export const FOUND_COST = { credits: 35000, mats: { metals: 30, components: 10 } as Partial<Record<Good, number>> };
 /** Grid spacing of station modules in world units, and how far from the core the grid reaches. */

@@ -1,9 +1,9 @@
 import {
-  ATTRS, AttrId, BACKGROUNDS, BackgroundId, FactionId, FIRST_NAMES, Good, GOOD_IDS, LAST_NAMES,
-  ModuleId, Role, SHIP_CLASSES, SHIP_NAMES, ShipClass, SKILLS, SkillId, StationModuleId, STATION_TYPES, StationType, WeaponId,
+  ATTRS, AttrId, BACKGROUNDS, BackgroundId, CHARTER_MODULES, FactionId, FIRST_NAMES, Good, GOOD_IDS, LAST_NAMES,
+  ModuleId, Role, SHIP_CLASSES, SHIP_NAMES, ShipClass, SKILLS, SkillId, STATION_GRID_R, StationModuleId, STATION_TYPES, StationType, WeaponId,
 } from './data';
 
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 export const SECTOR_RADIUS = 3200;
 
 export type Cargo = Partial<Record<Good, number>>;
@@ -27,7 +27,7 @@ export interface Station {
   id: number; name: string; type: StationType; faction: FactionId; sector: number;
   x: number; y: number; stock: Record<Good, number>; target: Record<Good, number>;
   recipeTimers: number[]; recruits: Character[]; recruitTimer: number; buildTimer: number;
-  /** Present on player-built stations (type 'custom'). */
+  /** Its modules, trade rules and books. Every station has one (older saves are converted on load, see modularize). */
   own?: OwnedStation;
 }
 
@@ -42,6 +42,7 @@ export interface StationCell {
   on: boolean;
   /** Production cycle timer. */ timer: number;
   /** Turret barrel angle (world) and cooldown. */ a?: number; cd?: number;
+  /** Hit points left after battle damage; absent while undamaged. */ hp?: number;
 }
 /** What the station trades: buys while stock is under `limit`, sells stock above `keep`. */
 export interface TradeRule { buy: boolean; sell: boolean; limit: number; keep: number }
@@ -58,6 +59,10 @@ export interface OwnedStation {
   hist?: StationTrade[];
   /** Faction AI: seconds this station has waited on materials for its next ship. */
   aiWait?: number;
+  /** Game time of the last hit taken (repairs wait for a lull), and the ship that fired it (its turrets answer). */
+  hitT?: number; aggro?: { id: number; t: number };
+  /** When the owner was last warned that the station is under attack. */
+  warnT?: number;
 }
 export interface StationTrade { t: number; who: string; good: Good; qty: number; cr: number; dir: 'in' | 'out' }
 
@@ -74,7 +79,9 @@ export type Order =
   | { type: 'goto'; sector: number; x: number; y: number }
   | { type: 'attack'; id: number }
   /** Haul for one of your stations: bring in what it buys, carry off what it sells. */
-  | { type: 'supply'; stationId: number };
+  | { type: 'supply'; stationId: number }
+  /** Attack a station until it is destroyed. */
+  | { type: 'siege'; stationId: number };
 
 export interface AIState {
   mode: string; timer: number; decide: number;
@@ -112,6 +119,8 @@ export interface Ship {
 export interface Projectile {
   sector: number; x: number; y: number; vx: number; vy: number; dmg: number; life: number;
   owner: number; faction: FactionId; weapon: WeaponId; target: number | null;
+  /** Station this shot was aimed at: it hits that station even if the shooter isn't at war with its owner. */
+  st?: number;
 }
 
 export interface LogEntry { t: number; msg: string; kind: 'info' | 'good' | 'bad' | 'event' }
@@ -201,7 +210,38 @@ function makeStation(s: GameState, name: string, type: StationType, faction: Fac
     target[g] = 400;
     stock[g] = Math.round(rand(120, 380));
   }
-  return { id: newId(s), name, type, faction, sector, x, y, stock, target, recipeTimers: def.recipes.map(() => 0), recruits: [], recruitTimer: 0, buildTimer: rand(30, 90) };
+  const st: Station = { id: newId(s), name, type, faction, sector, x, y, stock, target, recipeTimers: [], recruits: [], recruitTimer: 0, buildTimer: rand(30, 90) };
+  modularize(st);
+  return st;
+}
+
+const NEAR = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+/** Give a charter station (one of the original faction stations) its modules and trade rules, unless it has them. */
+export function modularize(st: Station) {
+  if (st.own || st.type === 'custom') return;
+  const def = STATION_TYPES[st.type];
+  const cells: StationCell[] = [{ x: 0, y: 0, mod: 'core', built: true, paid: true, progress: 0, on: true, timer: 0 }];
+  const at = (x: number, y: number) => cells.some(c => c.x === x && c.y === y);
+  // a seeded layout: the same station always gets the same shape
+  let seed = (st.id * 7919) % 233280;
+  const rnd = () => { seed = (seed * 9301 + 49297) % 233280; return seed / 233280; };
+  const R = STATION_GRID_R;
+  for (const mod of CHARTER_MODULES[st.type]) {
+    let best: [number, number] | undefined, bs = Infinity;
+    for (let x = -R; x <= R; x++) for (let y = -R; y <= R; y++) {
+      if (at(x, y) || !NEAR.some(([dx, dy]) => at(x + dx, y + dy))) continue;
+      const d = Math.abs(x) + Math.abs(y);
+      // compact around the core; turrets spread out along the rim
+      const guns = cells.filter(c => c.mod === 'turret' && Math.abs(c.x - x) + Math.abs(c.y - y) <= 2).length;
+      const score = (mod === 'turret' ? -Math.min(d, 4) + guns * 3 : d) + rnd() * 0.9;
+      if (score < bs) { bs = score; best = [x, y]; }
+    }
+    if (best) cells.push({ x: best[0], y: best[1], mod, built: true, paid: true, progress: 0, on: true, timer: 0 });
+  }
+  const trade: OwnedStation['trade'] = {};
+  for (const g of def.buys) trade[g] = { buy: true, sell: def.sells.includes(g), limit: 800, keep: 0 };
+  for (const g of def.sells) trade[g] ??= { buy: false, sell: true, limit: 300, keep: 0 };
+  st.own = { cells, trade, buyAdj: 0, sellAdj: 0, manager: null, fin: { inc: 0, exp: 0, lastInc: 0, lastExp: 0 } };
 }
 
 export function spawnAsteroid(s: GameState, sectorId: number, fieldIdx: number) {

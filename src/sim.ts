@@ -1,7 +1,7 @@
 // World simulation — independent of rendering (design doc §19.2)
 import {
   BackgroundId, FACTIONS, FactionId, SHIP_NAMES, Good, GOOD_IDS, GOODS, HOSTILE_REP, MAX_MODULE_LEVEL, MODULES, ModuleId,
-  ROLE_SKILLS, SHIP_CLASSES, ShipClass, SkillId, STATION_TYPES, TURRET_GUNS, TURRETS, WEAPONS, WeaponId,
+  ROLE_SKILLS, SHIP_CLASSES, ShipClass, SkillId, STATION_CELL, STATION_GRID_R, STATION_TYPES, TURRET_GUNS, TURRETS, WEAPONS, WeaponId,
 } from './data';
 import {
   Cargo, cargoUsed, Character, clamp, dist, GameState, Gate, log, makeCharacter, makeShip, NPC_TARGETS,
@@ -10,8 +10,9 @@ import {
 import { missionTick, onShipDestroyed } from './missions';
 import { factionTick } from './factionAI';
 import {
-  addFunds, canTradeAt, chargeStationUpkeep, constructionNeed, funds, inbound, isOwned, openNeed, ORDER_MARGIN, recordTrade, hasModule, ownedStationTick, OwnStation, ownPriceFactor, stationDef, stationDefenseTick,
-  stationLoad, stationRoom, stationSize, stationSurplus, stationUnload,
+  addFunds, canTradeAt, cellAtPoint, cellPos, chargeStationUpkeep, constructionNeed, funds, hitStation, inbound, isCharter, isOwned, openNeed, ORDER_MARGIN,
+  recordTrade, hasModule, ownedStationTick, OwnStation, ownPriceFactor, shotHits, stationDef, stationDefenseTick, stationLoad, stationRoom, stationSize,
+  stationSurplus, stationUnload,
 } from './stations';
 
 export interface Input {
@@ -196,8 +197,8 @@ export function buyFromStation(s: GameState, ship: Ship, st: Station, g: Good, q
   if (qty <= 0) return 0;
   st.stock[g] -= qty;
   ship.cargo[g] = (ship.cargo[g] || 0) + qty;
-  // a modular station's sales go to its owner: you, or an NPC faction's treasury
-  if (st.own) { addFunds(s, st.faction, p * qty); st.own.fin.inc += p * qty; recordTrade(s, st, ship.name, g, qty, p * qty, 'out'); }
+  // a founded station's sales go to its owner: you, or an NPC faction's treasury (charter stations keep their own books)
+  if (st.own) { if (!isCharter(st)) addFunds(s, st.faction, p * qty); st.own.fin.inc += p * qty; recordTrade(s, st, ship.name, g, qty, p * qty, 'out'); }
   if (ship.faction === 'player') {
     s.credits -= p * qty; s.stats.spent += p * qty; s.stats.trades++;
     trainShip(s, ship, 'trading', 0.25);
@@ -210,10 +211,10 @@ export function sellToStation(s: GameState, ship: Ship, st: Station, g: Good, qt
   const p = priceToSell(s, st, g, ship);
   if (ship.faction === 'player' && isOwned(st)) return stationUnload(s, ship, st, g, Math.min(qty, stationRoom(st, g)));
   qty = Math.floor(Math.min(qty, ship.cargo[g] || 0, stationRoom(st, g)));
-  // a modular station pays its suppliers out of its owner's credits
-  if (st.own) qty = Math.min(qty, Math.floor(Math.max(0, funds(s, st.faction)) / p));
+  // a founded station pays its suppliers out of its owner's credits
+  if (st.own && !isCharter(st)) qty = Math.min(qty, Math.floor(Math.max(0, funds(s, st.faction)) / p));
   if (qty <= 0) return 0;
-  if (st.own) { addFunds(s, st.faction, -p * qty); st.own.fin.exp += p * qty; recordTrade(s, st, ship.name, g, qty, p * qty, 'in'); }
+  if (st.own) { if (!isCharter(st)) addFunds(s, st.faction, -p * qty); st.own.fin.exp += p * qty; recordTrade(s, st, ship.name, g, qty, p * qty, 'in'); }
   st.stock[g] += qty;
   ship.cargo[g] = (ship.cargo[g] || 0) - qty;
   if (!ship.cargo[g]) delete ship.cargo[g];
@@ -227,43 +228,12 @@ export function sellToStation(s: GameState, ship: Ship, st: Station, g: Good, qt
 
 function economyTick(s: GameState, dt: number) {
   for (const st of s.stations) {
-    if (st.own) {
-      ownedStationTick(s, st as OwnStation, dt);
-      // a Trade Port draws job seekers
-      if (!hasModule(st, 'tradeport')) { st.recruits = []; continue; }
-      st.recruitTimer -= dt;
-      if (st.recruitTimer <= 0) { st.recruitTimer = 300; st.recruits = Array.from({ length: randi(1, 3) }, () => makeCharacter(s)); }
-      continue;
-    }
-    const def = STATION_TYPES[st.type];
-    for (const [g, r] of Object.entries(def.passive) as [Good, number][]) st.stock[g] = Math.min(st.target[g] * 2, st.stock[g] + r * dt);
-    for (const [g, r] of Object.entries(def.consumes) as [Good, number][]) st.stock[g] = Math.max(0, st.stock[g] - r * dt);
-    def.recipes.forEach((rc, i) => {
-      const inputsOk = (Object.entries(rc.input) as [Good, number][]).every(([g, n]) => st.stock[g] >= n);
-      const roomOk = (Object.entries(rc.output) as [Good, number][]).every(([g, n]) => st.stock[g] + n <= st.target[g] * 2);
-      if (!inputsOk || !roomOk) return;
-      st.recipeTimers[i] += dt;
-      if (st.recipeTimers[i] >= rc.time) {
-        st.recipeTimers[i] = 0;
-        for (const [g, n] of Object.entries(rc.input) as [Good, number][]) st.stock[g] -= n;
-        for (const [g, n] of Object.entries(rc.output) as [Good, number][]) st.stock[g] += n;
-      }
-    });
-    if (def.shipyard) {
-      st.buildTimer -= dt;
-      if (st.buildTimer <= 0) {
-        st.buildTimer = 50;
-        if (st.stock.metals >= 30 && st.stock.components >= 12) {
-          const sh = spawnNpc(s, st, ['terran', 'colonies']);
-          if (sh) { st.stock.metals -= 30; st.stock.components -= 12; sh.dockedAt = st.id; sh.ai = { mode: 'docked', timer: 3, decide: 0 }; }
-        }
-      }
-    }
+    if (!st.own) continue;
+    ownedStationTick(s, st as OwnStation, dt);
+    // a Trade Port draws job seekers; the big charter stations draw more
+    if (!hasModule(st, 'tradeport')) { st.recruits = []; continue; }
     st.recruitTimer -= dt;
-    if (st.recruitTimer <= 0) {
-      st.recruitTimer = 300;
-      st.recruits = Array.from({ length: randi(2, 4) }, () => makeCharacter(s));
-    }
+    if (st.recruitTimer <= 0) { st.recruitTimer = 300; st.recruits = Array.from({ length: isCharter(st) ? randi(2, 4) : randi(1, 3) }, () => makeCharacter(s)); }
   }
 }
 
@@ -390,7 +360,8 @@ function npcAimError(s: GameState, ship: Ship): number {
   return ship.aimErr;
 }
 
-function fire(s: GameState, ship: Ship, st: Stats, targetId: number | null, aim = ship.angle) {
+/** atStation: the station the shot is aimed at, so it lands there even if the shooter isn't at war with it. */
+function fire(s: GameState, ship: Ship, st: Stats, targetId: number | null, aim = ship.angle, atStation?: number) {
   if (ship.cd > 0) return;
   const w = WEAPONS[ship.weapon], guns = SHIP_CLASSES[ship.cls].guns;
   ship.cd = w.cd * (1 - crewSkill(s, ship, 'gunnery') / 400);
@@ -405,7 +376,7 @@ function fire(s: GameState, ship: Ship, st: Stats, targetId: number | null, aim 
       sector: ship.sector, x: px, y: py,
       vx: Math.cos(aim + spread) * w.speed + ship.vx * 0.5, vy: Math.sin(aim + spread) * w.speed + ship.vy * 0.5,
       dmg: w.dmg * st.dmgMult, life: w.range / w.speed, owner: ship.id, faction: ship.faction, weapon: ship.weapon,
-      target: w.homing ? targetId : null,
+      target: w.homing ? targetId : null, st: atStation,
     });
   }
 }
@@ -475,7 +446,8 @@ function applyDamage(s: GameState, t: Ship, dmg: number, weapon: WeaponId, attac
   const w = WEAPONS[weapon];
   const attacker = shipById(s, attackerId);
   t.regenDelay = 3;
-  t.aggro = { id: attackerId, t: s.time };
+  // a stray shot from an NPC ally hurts, but doesn't start a fight
+  if (!attacker || attacker.faction === 'player' || t.faction === 'player' || hostile(s, attacker.faction, t.faction)) t.aggro = { id: attackerId, t: s.time };
   let shieldDmg = dmg * w.vsShield;
   const absorbed = Math.min(t.shield, shieldDmg);
   t.shield -= absorbed;
@@ -587,7 +559,7 @@ function succession(s: GameState, dead: Character) {
   log(s, `${dead.name} is gone. ${heir.name} takes command of the organization.`, 'event');
 }
 
-function nearestFriendlyStation(s: GameState, sector: number, x: number, y: number, ship?: Ship) {
+export function nearestFriendlyStation(s: GameState, sector: number, x: number, y: number, ship?: Ship) {
   let best: Station | undefined, bd = Infinity;
   for (const st of s.stations) {
     if (ship ? !canTradeAt(s, ship, st) : hostile(s, 'player', st.faction)) continue;
@@ -644,7 +616,7 @@ function undock(ship: Ship, stn?: Station) {
 function bestSellStation(s: GameState, ship: Ship, noOwn = false): { st: Station; value: number } | undefined {
   let best: { st: Station; value: number } | undefined;
   for (const st of s.stations) {
-    if (!canTradeAt(s, ship, st) || (noOwn && st.own)) continue;
+    if (!canTradeAt(s, ship, st) || (noOwn && !isCharter(st))) continue;
     if (ship.faction === 'syndicate' ? st.faction !== 'syndicate' : false) continue;
     let value = 0;
     for (const [g, n] of Object.entries(ship.cargo) as [Good, number][]) if (stationBuys(st, g)) value += priceToSell(s, st, g, ship) * Math.min(n, stationRoom(st, g));
@@ -704,7 +676,7 @@ function chooseTrade(s: GameState, ship: Ship, st: Stats) {
 function chooseOrder(s: GameState, ship: Ship, st: Stats) {
   let best: { buyAt: number; sellAt: number; good: Good; qty: number; score: number } | undefined;
   for (const home of s.stations) {
-    if (!home.own || !canTradeAt(s, ship, home)) continue;
+    if (!home.own || isCharter(home) || !canTradeAt(s, ship, home)) continue;
     const coming = inbound(s, home);
     for (const g of GOOD_IDS) {
       const need = Math.min(openNeed(s, home, g, coming), st.cargoMax);
@@ -712,7 +684,7 @@ function chooseOrder(s: GameState, ship: Ship, st: Stats) {
       const ps = priceToSell(s, home, g, ship), wallet = funds(s, home.faction);
       if (wallet < ps * Math.min(need, 10)) continue;
       for (const o of s.stations) {
-        if (o === home || o.own || !canTradeAt(s, ship, o) || !stationSells(o, g)) continue;
+        if (o === home || !isCharter(o) || !canTradeAt(s, ship, o) || !stationSells(o, g)) continue;
         const qty = Math.floor(Math.min(need, stationSurplus(o, g) - 1, wallet / ps));
         if (qty < 1) continue;
         const pb = priceToBuy(s, o, g, ship);
@@ -769,9 +741,9 @@ function updateAI(s: GameState, ship: Ship, st: Stats, dt: number) {
   ai.decide -= dt;
   if (ai.decide <= 0) {
     ai.decide = rand(0.4, 0.8);
-    if (role === 'pirate' || role === 'patrol' || role === 'warship' || role === 'follow' || role === 'idle' || role === 'goto' || role === 'attack') {
+    if (role === 'pirate' || role === 'patrol' || role === 'warship' || role === 'follow' || role === 'idle' || role === 'goto' || role === 'attack' || role === 'siege') {
       if (ai.mode !== 'flee') {
-        const sensor = role === 'idle' || role === 'goto' ? 700 : role === 'follow' ? 1100 : role === 'warship' ? 1500 : 1300;
+        const sensor = role === 'idle' || role === 'goto' || role === 'siege' ? 700 : role === 'follow' ? 1100 : role === 'warship' ? 1500 : 1300;
         const th = role === 'attack' ? shipById(s, (ship.order as any).id) : findThreat(s, ship, sensor);
         if (th && th.sector === ship.sector) { ai.mode = 'combat'; ai.targetId = th.id; }
         else if (ai.mode === 'combat') ai.mode = 'decide';
@@ -838,22 +810,52 @@ function updateAI(s: GameState, ship: Ship, st: Stats, dt: number) {
       return;
     }
     case 'warship': return warshipAI(s, ship, st, dt);
+    case 'siege': {
+      const stn = stationById(s, (ship.order as { stationId: number }).stationId);
+      if (!siege(s, ship, st, stn, dt)) {
+        ship.order = { type: 'idle' };
+        if (isPiloted(s, ship.id)) { ship.autopilot = false; log(s, 'Autopilot: attack run over.'); }
+      }
+      return;
+    }
     case 'miner': case 'mine': return minerAI(s, ship, st, dt);
     case 'trader': case 'trade': return traderAI(s, ship, st, dt);
     case 'supply': return supplyAI(s, ship, st, dt);
   }
 }
 
+/** Attack run on a station: close on its nearest module (turrets first, they shoot back) and shoot it to pieces.
+ *  Returns false when there's nothing (left) to attack. */
+function siege(s: GameState, ship: Ship, st: Stats, stn: Station | undefined, dt: number): boolean {
+  const w = WEAPONS[ship.weapon];
+  if (!stn?.own || !w || stn.faction === ship.faction) return false;
+  if (ship.sector !== stn.sector) { navTo(s, ship, st, stn.sector, stn.x, stn.y, dt, 500); return true; }
+  let tgt: { x: number; y: number } | undefined, bs = Infinity;
+  for (const c of stn.own.cells) {
+    const p = cellPos(stn, c), sc = dist(ship.x, ship.y, p.x, p.y) - (c.mod === 'turret' && c.built ? 350 : 0);
+    if (sc < bs) { bs = sc; tgt = p; }
+  }
+  if (!tgt) return false;
+  const d = dist(ship.x, ship.y, tgt.x, tgt.y);
+  const aim = Math.atan2(tgt.y - ship.y, tgt.x - ship.x) + (w.homing ? 0 : npcAimError(s, ship) * 0.5);
+  // circle at a stand-off distance, nose on the module
+  const orbit = Math.atan2(ship.y - tgt.y, ship.x - tgt.x) + (ship.id % 2 ? 0.35 : -0.35), want = w.range * 0.6;
+  moveToward(ship, st, tgt.x + Math.cos(orbit) * want, tgt.y + Math.sin(orbit) * want, dt, 30, d < w.range * 1.3 ? aim : undefined);
+  if (d < w.range * 0.95 && Math.abs(wrapAngle(aim - ship.angle)) < 0.12) fire(s, ship, st, null, ship.angle, stn.id);
+  return true;
+}
+
 /** How far from home (in jumps) a faction warship will go after an enemy. */
 const HUNT_HOPS = 2;
-/** Faction warships: hunt the nearest enemy within reach of home, otherwise guard the home station.
+/** Faction warships: hunt the nearest enemy ship within reach of home; with none about, lay siege to an enemy's
+ *  founded station in reach; otherwise guard the home station.
  *  Combat itself is the shared threat logic in updateAI (sensor range, flee to home when badly hurt). */
 function warshipAI(s: GameState, ship: Ship, st: Stats, dt: number) {
   const ai = ship.ai;
   const home = stationById(s, ship.home);
   const base = home?.sector ?? ship.sector;
   ai.timer -= dt;
-  if ((ai.mode !== 'hunt' && ai.mode !== 'guard') || ai.timer <= 0) {
+  if ((ai.mode !== 'hunt' && ai.mode !== 'guard' && ai.mode !== 'siege') || ai.timer <= 0) {
     ai.timer = rand(3, 5);
     let best: Ship | undefined, bs = Infinity;
     for (const o of s.ships) {
@@ -863,9 +865,19 @@ function warshipAI(s: GameState, ship: Ship, st: Stats, dt: number) {
       if (o.role === 'warship' || o.role === 'pirate' || o.role === 'patrol') score -= 1200;
       if (score < bs) { bs = score; best = o; }
     }
-    if (best) { ai.mode = 'hunt'; ai.targetId = best.id; }
+    // enemy stations founded during play are fair game too, scored like ships (charter stations are left alone:
+    // they are the backbone of the economy)
+    let prey: Station | undefined;
+    for (const o of s.stations) {
+      if (isCharter(o) || !hostile(s, ship.faction, o.faction) || hops(s, base, o.sector) > HUNT_HOPS) continue;
+      const score = (o.sector === ship.sector ? dist(ship.x, ship.y, o.x, o.y) : 3000 + hops(s, ship.sector, o.sector) * 4000) - 600;
+      if (score < bs) { bs = score; prey = o; }
+    }
+    if (prey) { ai.mode = 'siege'; ai.stationId = prey.id; }
+    else if (best) { ai.mode = 'hunt'; ai.targetId = best.id; }
     else if (ai.mode !== 'guard') { ai.mode = 'guard'; ai.tx = undefined; }
   }
+  if (ai.mode === 'siege') { if (!siege(s, ship, st, stationById(s, ai.stationId), dt)) ai.timer = 0; return; }
   if (ai.mode === 'hunt') {
     const t = shipById(s, ai.targetId);
     if (!t || t.dockedAt != null) { ai.timer = 0; return; }
@@ -908,7 +920,7 @@ function minerAI(s: GameState, ship: Ship, st: Stats, dt: number) {
       dockAt(s, ship, stn, 3);
       let earned = 0;
       for (const g of Object.keys(ship.cargo) as Good[]) { const p = priceToSell(s, stn, g, ship); earned += p * sellToStation(s, ship, stn, g, 1e9); }
-      if (ship.faction === 'player' && stn.own) log(s, `${ship.name} unloaded its haul at ${stn.name}.`);
+      if (ship.faction === 'player' && isOwned(stn)) log(s, `${ship.name} unloaded its haul at ${stn.name}.`);
       else if (ship.faction === 'player' && earned > 0) log(s, `${ship.name} sold cargo at ${stn.name} for ${earned} cr.`, 'good');
       if (cargoUsed(ship.cargo) > 0) { const b = bestSellStation(s, ship); ship.ai.mode = 'docked'; if (!b) ship.cargo = {}; }
     }
@@ -991,7 +1003,7 @@ function supplyAI(s: GameState, ship: Ship, st: Stats, dt: number) {
       // small loads are not worth a trip, unless construction is waiting on them
       if (need < 10 && !(need >= 1 && constructionNeed(home, g) > home.stock[g])) continue;
       for (const o of s.stations) {
-        if (o === home || o.own || !canTradeAt(s, ship, o) || !stationSells(o, g) || o.stock[g] < Math.min(10, need)) continue;
+        if (o === home || !isCharter(o) || !canTradeAt(s, ship, o) || !stationSells(o, g) || o.stock[g] < Math.min(10, need)) continue;
         const p = priceToBuy(s, o, g, ship);
         if (s.credits < p * 10) continue;
         // materials a queued module is waiting on come first
@@ -1164,7 +1176,7 @@ export function launchNewShip(s: GameState, stn: Station, cls: ShipClass): Ship 
 }
 export function buyShip(s: GameState, stn: Station, cls: ShipClass): string | null {
   const def = SHIP_CLASSES[cls], price = def.price;
-  if (!STATION_TYPES[stn.type].shipyard) return 'This station has no shipyard.';
+  if (!stationDef(stn).shipyard) return STATION_TYPES[stn.type].shipyard ? `${stn.name}'s Shipyard module is out of action.` : 'This station has no shipyard.';
   if (s.credits < price) return 'Not enough credits.';
   const missing = shipMatsMissing(stn, cls);
   if (Object.keys(missing).length) return `${stn.name} is short of ${matsList(missing)} to build a ${def.name}.`;
@@ -1288,7 +1300,8 @@ export function step(s: GameState, dt: number, input: Input, others?: Map<number
             const sol = firingSolution(s, ship, tgt);
             if (sol.inCone) aim = sol.angle;
           }
-          fire(s, ship, st, tgt?.id ?? null, aim);
+          // a selected station takes the shots that land on it, friend or foe
+          fire(s, ship, st, tgt?.id ?? null, aim, stationById(s, input.targetId)?.id);
         }
         if (input.use) {
           const w = s.wrecks.find(w => w.sector === ship.sector && dist(ship.x, ship.y, w.x, w.y) < 190);
@@ -1340,6 +1353,17 @@ export function step(s: GameState, dt: number, input: Input, others?: Map<number
         applyDamage(s, sh, p.dmg, p.weapon, p.owner);
         break;
       }
+    }
+    // station modules stop shots from anyone at war with the owner, and shots aimed at the station itself
+    if (p.life > 0) for (const stn of s.stations) {
+      if (stn.sector !== p.sector || !stn.own) continue;
+      const R = (STATION_GRID_R + 0.6) * STATION_CELL;
+      if (Math.abs(stn.x - p.x) > R || Math.abs(stn.y - p.y) > R || !shotHits(s, stn, p.faction, p.st)) continue;
+      const c = cellAtPoint(stn as OwnStation, p.x, p.y);
+      if (!c) continue;
+      p.life = 0;
+      hitStation(s, stn as OwnStation, c, p.dmg, p.weapon, p.owner, p.x, p.y);
+      break;
     }
   }
   s.projectiles = s.projectiles.filter(p => p.life > 0);

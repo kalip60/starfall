@@ -93,6 +93,7 @@ function activityIcon(s: GameState, sh: Ship): [string, string, string] {
     case 'goto': return ['→', '', 'Travelling'];
     case 'attack': return ['✕', 'bad', 'Attacking'];
     case 'supply': return ['⬢', '', 'Supplying ' + (stationById(s, sh.order.stationId)?.name ?? '')];
+    case 'siege': return ['✕', 'bad', 'Attacking ' + (stationById(s, sh.order.stationId)?.name ?? '')];
   }
 }
 

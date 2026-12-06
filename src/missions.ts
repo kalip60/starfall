@@ -31,7 +31,7 @@ function offerKinds(st: Station): MissionKind[] {
 function generate(s: GameState, st: Station): Mission | null {
   const kind = pick(offerKinds(st));
   const fac = st.faction as RepFaction;
-  const others = s.stations.filter(o => o.id !== st.id && o.faction !== 'syndicate' && !o.own);
+  const others = s.stations.filter(o => o.id !== st.id && o.faction !== 'syndicate' && o.type !== 'custom');
   const base: Mission = {
     id: s.nextId++, kind, status: 'offer', giver: st.id, faction: fac, title: '', desc: '',
     reward: 0, rep: 3, minRep: -100, expires: s.time + OFFER_LIFE * rand(0.6, 1), deadline: 0, duration: 0, progress: 0, need: 1,
@@ -104,7 +104,7 @@ function generate(s: GameState, st: Station): Mission | null {
 function refreshBoard(s: GameState) {
   s.missions = s.missions.filter(m => m.status !== 'offer' || m.expires > s.time);
   for (const st of s.stations) {
-    if (st.own) continue; // your own stations post no contracts
+    if (st.type === 'custom') continue; // only the factions' charter stations post contracts
     let n = s.missions.filter(m => m.status === 'offer' && m.giver === st.id).length;
     for (let tries = 0; n < OFFERS_PER_STATION && tries < 6; tries++) { const m = generate(s, st); if (m) { s.missions.push(m); n++; } }
   }

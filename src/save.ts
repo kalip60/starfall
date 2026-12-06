@@ -1,4 +1,4 @@
-import { buildGalaxy, GameState, SAVE_VERSION } from './state';
+import { buildGalaxy, GameState, modularize, SAVE_VERSION } from './state';
 
 const KEY = 'starfall_save_';
 export const SLOTS = ['auto', '1', '2', '3'] as const;
@@ -45,5 +45,7 @@ function migrate(s: GameState): GameState {
   s.missions ??= [];
   // v2: the single three-sector system grew into a galaxy of jump-linked systems
   if (s.version < 2) { buildGalaxy(s); s.version = 2; }
+  // v3: every station is built from modules, the factions' original stations included
+  if (s.version < 3) { for (const st of s.stations) modularize(st); s.version = 3; }
   return s;
 }

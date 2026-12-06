@@ -17,7 +17,7 @@ import {
 /** Actions that change the shared world (as opposed to camera, menus and other local UI). */
 export const GAME_ACTS = new Set([
   'manual', 'respawn', 'dock', 'undock', 'buy', 'sell', 'buyship', 'module', 'weapon', 'repair', 'repairother', 'hire', 'dismiss',
-  'board', 'orderone', 'fleet', 'fleet-attack', 'ap-follow', 'ap-attack', 'ap-dock', 'ap-goto', 'ap-sector',
+  'board', 'orderone', 'fleet', 'fleet-attack', 'fleet-siege', 'ap-follow', 'ap-attack', 'ap-siege', 'ap-dock', 'ap-goto', 'ap-sector',
   'order', 'orders', 'fl-order', 'fl-assign', 'fl-rename', 'fl-disband', 'role', 'xfer', 'm-accept', 'm-abandon',
   'st-found', 'st-build', 'st-demolish', 'st-toggle', 'st-rush', 'st-rule', 'st-price', 'st-staff', 'st-manager', 'st-hire',
   'st-load', 'st-unload', 'st-ship', 'st-rename',
@@ -71,6 +71,8 @@ export function gameAction(s: GameState, act: string, arg: string, x = ''): stri
     case 'fl-rename': renameFleet(s, +arg, x); return null;
     case 'fl-disband': disbandFleet(s, +arg); return null;
     case 'fleet-attack': for (const sh of ownedShips(s)) if (sh.id !== s.playerShipId && mine(sh)) setOrder(s, sh, { type: 'attack', id: +arg }); return null;
+    case 'fleet-siege': for (const sh of ownedShips(s)) if (sh.id !== s.playerShipId && mine(sh)) setOrder(s, sh, { type: 'siege', stationId: +arg }); return null;
+    case 'ap-siege': if (ps) { autoUndock(s); setOrder(s, ps, { type: 'siege', stationId: +arg }); } return null;
     case 'ap-follow': if (ps) { autoUndock(s); setOrder(s, ps, { type: 'follow', id: +arg }); } return null;
     case 'ap-attack': if (ps) { autoUndock(s); setOrder(s, ps, { type: 'attack', id: +arg }); } return null;
     case 'ap-dock': if (ps) { autoUndock(s); setOrder(s, ps, { type: 'dock', stationId: +arg }); } return null;

@@ -40,7 +40,8 @@ const NAMES: Record<string, string[]> = {
   syndicate: ['Hideout', 'Roost', 'Lair', 'Nest', 'Smugglers\' Rest', 'Warren'],
 };
 
-const factionStations = (s: GameState, f: FactionId) => s.stations.filter(st => st.own && st.faction === f) as OwnStation[];
+/** Stations the faction founded itself and runs from its treasury (its charter stations look after themselves). */
+const factionStations = (s: GameState, f: FactionId) => s.stations.filter(st => st.own && st.type === 'custom' && st.faction === f) as OwnStation[];
 const matsCost = (m: Partial<Record<Good, number>>) => (Object.entries(m) as [Good, number][]).reduce((a, [g, n]) => a + GOODS[g].base * n, 0);
 
 /** Every 5 s of game time. */

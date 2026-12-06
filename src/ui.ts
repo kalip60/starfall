@@ -15,7 +15,7 @@ import { cargoUsed, Character, dist, GameState, Mission, Ship, Station } from '.
 import { GAME_ACTS } from './actions';
 import { activeMissions, deadlineText, MAX_ACTIVE, MISSION_KINDS, missionTarget, offersAt, progressText } from './missions';
 import { canBuildShip, inCoop, isOtherPilotShip, pilotName } from './sim';
-import { isOwned, ownedStations, stationDef } from './stations';
+import { isOwned, ownedStations, stationDef, stationHull } from './stations';
 import { orderSelect, pickFleet, pickRow, renderRoster, RosterFilter, toggleAll, toggleFilter, toggleFold } from './roster';
 import { fleetById } from './fleets';
 import { foundCard, shipMatsHtml, staffAssignButton, stationModal, stationPanel, stationRows, stationSummary, storageTab } from './stationUI';
@@ -40,6 +40,8 @@ export interface Ctl {
   /** Fleet groups folded shut in the roster (fleet id, or 0 for ships in no fleet). */
   rosterFold: Set<number>;
   rosterFilter: RosterFilter | null;
+  /** A friendly station you chose to open fire on: your shots land on it only then (hostile ones always take them). */
+  fireAt: number | null;
   newBg: BackgroundId;
   newName: string;
   startNew(name: string, bg: BackgroundId): void;
@@ -112,7 +114,7 @@ function orderLabel(s: GameState, sh: Ship): string {
   if (sh.dockedAt != null && (sh.order.type === 'dock' || sh.order.type === 'idle' || sh.id === s.playerShipId)) return `Docked · ${esc(stationById(s, sh.dockedAt)?.name ?? '')}`;
   if (sh.id === s.playerShipId && !sh.autopilot) return 'Manual control';
   const o = sh.order; const m = sh.ai.mode;
-  const mode = m === 'combat' ? ' <span class="bad">[combat]</span>' : m === 'flee' ? ' <span class="warn">[fleeing]</span>' : m === 'mine' ? ' (mining)' : m === 'sell' ? ' (selling)' : m === 'buy' ? ' (buying)' : m === 'deliver' ? ' (delivering)' : m === 'fetch' ? ' (loading)' : '';
+  const mode = m === 'combat' ? ' <span class="bad">[combat]</span>' : m === 'flee' ? ' <span class="warn">[fleeing]</span>' : m === 'mine' ? ' (mining)' : m === 'sell' ? ' (selling)' : m === 'buy' ? ' (buying)' : m === 'deliver' ? ' (delivering)' : m === 'fetch' ? ' (loading)' : m === 'siege' ? ' <span class="bad">[besieging]</span>' : '';
   if (sh.faction !== 'player') return sh.role + mode;
   switch (o.type) {
     case 'follow': return `Follow ${esc(shipById(s, o.id)?.name ?? '?')}${mode}`;
@@ -120,6 +122,7 @@ function orderLabel(s: GameState, sh: Ship): string {
     case 'goto': return `Travel to ${s.sectors[o.sector].name}`;
     case 'attack': return `Attack ${esc(shipById(s, o.id)?.name ?? '?')}`;
     case 'supply': return `Supply ${esc(stationById(s, o.stationId)?.name ?? '?')}${mode}`;
+    case 'siege': return `Attack ${esc(stationById(s, o.stationId)?.name ?? '?')}${mode}`;
     default: return o.type[0].toUpperCase() + o.type.slice(1) + mode;
   }
 }
@@ -233,18 +236,26 @@ function renderTarget(c: Ctl): string {
   }
   if (sel.kind === 'station') {
     const st = stationById(s, sel.id); if (!st) return '<p class="dim">Station gone.</p>';
-    if (isOwned(st)) return `<h3>${esc(st.name)}</h3><div class="row dim"><span>${here(st.x, st.y, st.sector)}</span></div>${stationSummary(s, st)}
+    const hullPct = Math.round(stationHull(st) * 100), nMods = st.own?.cells.filter(x => x.built).length ?? 0;
+    const hullRow = `<div class="row"><span>Structure</span><span class="${hullPct < 50 ? 'bad' : hullPct < 90 ? 'warn' : 'good'}">${hullPct}% · ${nMods} modules</span></div>${bar('hull', hullPct, 100)}`;
+    if (isOwned(st)) return `<h3>${esc(st.name)}</h3><div class="row dim"><span>${here(st.x, st.y, st.sector)}</span></div>${hullRow}${stationSummary(s, st)}
       <div class="actions">${ps ? `<button data-act="ap-dock" data-arg="${st.id}">Autopilot: dock</button>` : ''}<button data-act="desel">Clear</button></div>`;
     const def = stationDef(st);
     const hostileTo = hostile(s, 'player', st.faction);
+    const fleet = ownedShips(s).some(sh => sh.id !== s.playerShipId && !isOtherPilotShip(s, sh.id));
+    const firing = c.fireAt === st.id;
+    const attack = (ps && !hostileTo ? `<button data-act="fire-at" data-arg="${st.id}" class="${firing ? 'on' : ''}">${firing ? 'Hold fire' : 'Open fire'}</button>` : '')
+      + (ps ? `<button data-act="ap-siege" data-arg="${st.id}">Autopilot: attack</button>` : '') + (fleet ? `<button data-act="fleet-siege" data-arg="${st.id}">Fleet: attack</button>` : '');
     const rows = GOOD_IDS.filter(g => def.buys.includes(g) || def.sells.includes(g)).map(g =>
       `<tr><td style="color:#${GOODS[g].color.toString(16)}"><img class="gi" src="${goodIcon(g)}" alt="">${GOODS[g].name}</td><td class="num">${fmt(st.stock[g])}</td><td class="num">${stationSells(st, g) ? priceToBuy(s, st, g, ps) : '—'}</td><td class="num">${stationBuys(st, g) ? priceToSell(s, st, g, ps) : '—'}</td></tr>`).join('');
     return `<h3>${esc(st.name)}</h3>
       <div class="row"><span style="color:#${FACTIONS[st.faction].color.toString(16)}">${FACTIONS[st.faction].name}</span><span>${def.name}</span></div>
       <div class="row dim"><span>${here(st.x, st.y, st.sector)}</span>${hostileTo ? '<span class="bad">Docking denied</span>' : ''}</div>
+      ${hullRow}
       <table style="margin-top:6px"><tr><th>Good</th><th class="num">Stock</th><th class="num">Sells</th><th class="num">Buys</th></tr>${rows}</table>
       ${def.shipyard ? '<p class="good">Shipyard: ships, modules & weapons for sale.</p>' : ''}
-      <div class="actions">${ps ? `<button data-act="ap-dock" data-arg="${st.id}">Autopilot: dock</button>` : ''}<button data-act="desel">Clear</button></div>`;
+      ${!hostileTo && attack ? `<p class="${firing ? 'bad' : 'dim'}">${firing ? 'Weapons free: your shots land on this station.' : 'Your shots pass it by unless you open fire.'} Attacking it turns the ${FACTIONS[st.faction].name} against you.</p>` : ''}
+      <div class="actions">${ps && !hostileTo ? `<button data-act="ap-dock" data-arg="${st.id}">Autopilot: dock</button>` : ''}${attack}<button data-act="desel">Clear</button></div>`;
   }
   if (sel.kind === 'asteroid') {
     const a = s.asteroids.find(x => x.id === sel.id); if (!a) return '<p class="dim">Asteroid depleted.</p>';
@@ -718,6 +729,7 @@ export function bindUI(c: Ctl, refresh: () => void) {
         break;
       }
       case 'rs-clear': c.fleetSel.clear(); c.rosterAnchor = null; break;
+      case 'fire-at': c.fireAt = c.fireAt === +arg ? null : +arg; break;
       case 'selship': {
         const sh = shipById(s!, +arg); c.sel = { kind: 'ship', id: +arg };
         if (sh) { c.mapSel = sh.sector; if (sh.id === s!.playerShipId) c.sel = null; }
