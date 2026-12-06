@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-100 -100 200 200" width="200" height="200">
+  <defs>
+    <radialGradient id="m" cx="0.5" cy="0.5" r="0.75">
+      <stop offset="0" stop-color="#b0a694"/><stop offset="0.6" stop-color="#7a705f"/><stop offset="1" stop-color="#564e41"/>
+    </radialGradient>
+    <radialGradient id="tank" cx="0.5" cy="0.5" r="0.75">
+      <stop offset="0" stop-color="#e6e9ee"/><stop offset="0.55" stop-color="#7c8592"/><stop offset="1" stop-color="#262b32"/>
+    </radialGradient>
+    <radialGradient id="fur" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#fff2c0"/><stop offset="0.35" stop-color="#ff9a3a"/><stop offset="0.8" stop-color="#a1300c"/><stop offset="1" stop-color="#3a1004"/>
+    </radialGradient>
+  </defs>
+  <!-- pipes to tanks -->
+  <g stroke="#2a2f36" stroke-width="9" stroke-linecap="round"><path d="M0 0 L75 0" transform="rotate(-90)"/><path d="M0 0 L75 0" transform="rotate(30)"/><path d="M0 0 L75 0" transform="rotate(150)"/></g>
+  <g stroke="#6b7480" stroke-width="5" stroke-linecap="round"><path d="M0 0 L75 0" transform="rotate(-90)"/><path d="M0 0 L75 0" transform="rotate(30)"/><path d="M0 0 L75 0" transform="rotate(150)"/></g>
+  <!-- hex body -->
+  <polygon points="52,0 26,45 -26,45 -52,0 -26,-45 26,-45" fill="url(#m)" stroke="#1a1712" stroke-width="1.5"/>
+  <polygon points="40,0 20,34.6 -20,34.6 -40,0 -20,-34.6 20,-34.6" fill="none" stroke="#4a4234" stroke-width="1.2"/>
+  <g stroke="#3a3328" stroke-width="1"><path d="M-26 -45 L-20 -34.6 M26 -45 L20 -34.6 M52 0 L40 0 M-52 0 L-40 0 M-26 45 L-20 34.6 M26 45 L20 34.6"/></g>
+  <!-- furnace -->
+  <circle r="20" fill="#1b1814" stroke="#0e0c0a" stroke-width="1.2"/>
+  <circle r="15" fill="url(#fur)"/>
+  <g stroke="#1b1814" stroke-width="2"><path d="M-15 0 L15 0 M0 -15 L0 15"/></g>
+  <!-- chimneys -->
+  <g fill="#3a3f47" stroke="#16191d" stroke-width="0.8">
+    <rect x="28" y="-24" width="9" height="9" rx="1.5"/><rect x="-37" y="16" width="9" height="9" rx="1.5"/><rect x="-37" y="-24" width="9" height="9" rx="1.5"/>
+  </g>
+  <g fill="#ff9a3a" fill-opacity="0.8"><circle cx="32.5" cy="-19.5" r="2.4"/><circle cx="-32.5" cy="20.5" r="2.4"/><circle cx="-32.5" cy="-19.5" r="2.4"/></g>
+  <!-- tanks -->
+  <g stroke="#15181c" stroke-width="1.3">
+    <circle cx="0" cy="-75" r="21" fill="url(#tank)"/>
+    <circle cx="65" cy="37.5" r="21" fill="url(#tank)"/>
+    <circle cx="-65" cy="37.5" r="21" fill="url(#tank)"/>
+  </g>
+  <g fill="none" stroke="#454d58" stroke-width="1">
+    <circle cx="0" cy="-75" r="14"/><circle cx="65" cy="37.5" r="14"/><circle cx="-65" cy="37.5" r="14"/>
+  </g>
+  <g fill="#ffd23a">
+    <path d="M-6 -59 L-3 -56 L3 -56 L6 -59 Z"/>
+  </g>
+  <g fill="#ff5050"><circle cx="0" cy="-96" r="1.5"/><circle cx="83" cy="48" r="1.5"/><circle cx="-83" cy="48" r="1.5"/></g>
+</svg>

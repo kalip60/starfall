@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-32 -32 64 64" width="64" height="64">
+  <defs>
+    <radialGradient id="h" cx="0.5" cy="0.5" r="0.75">
+      <stop offset="0" stop-color="#8a919a"/><stop offset="0.6" stop-color="#5a6069"/><stop offset="1" stop-color="#3f454c"/>
+    </radialGradient>
+    <radialGradient id="burn" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#ffd27a" stop-opacity="0.8"/><stop offset="0.4" stop-color="#7a2c0a" stop-opacity="0.7"/><stop offset="1" stop-color="#120a06" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <!-- torn wing -->
+  <path d="M-20 -22 L6 -10 L4 -4 L-6 -2 L-14 -8 L-24 -14 Z" fill="url(#h)" stroke="#111316" stroke-width="0.8"/>
+  <path d="M-18 -16 L0 -8" stroke="#3a3f46" stroke-width="0.5"/>
+  <!-- hull chunk -->
+  <path d="M-8 2 L10 -2 L22 4 L18 14 L4 18 L-6 12 Z" fill="url(#h)" stroke="#111316" stroke-width="0.8"/>
+  <path d="M10 -2 L8 16 M-2 4 L14 10" stroke="#3a3f46" stroke-width="0.5"/>
+  <circle cx="12" cy="8" r="3" fill="#2a3038" stroke="#111316" stroke-width="0.5"/>
+  <rect x="12" y="7.4" width="8" height="1.2" fill="#2f353d" transform="rotate(30 12 8)"/>
+  <circle cx="-4" cy="4" r="6" fill="url(#burn)"/>
+  <!-- debris & cables -->
+  <path d="M-8 2 C-14 6 -12 12 -18 16" stroke="#8a6a3a" stroke-width="0.8" fill="none"/>
+  <path d="M-6 -2 C-10 -1 -14 2 -16 0" stroke="#5a8aa0" stroke-width="0.8" fill="none"/>
+  <g fill="#4a4f57" stroke="#8a919c" stroke-width="0.5">
+    <path d="M18 -18 L24 -16 L20 -12 Z"/><path d="M-26 6 L-22 8 L-25 11 Z"/><path d="M24 18 L28 20 L24 23 Z"/><path d="M-12 22 L-8 20 L-8 25 Z"/>
+  </g>
+</svg>

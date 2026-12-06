@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-300 -300 600 600" width="600" height="600">
+  <!-- Industrial Belt: banded gas giant with ring -->
+  <defs>
+    <linearGradient id="bands" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#e2b87a"/><stop offset="0.12" stop-color="#b9824a"/><stop offset="0.22" stop-color="#e8c896"/>
+      <stop offset="0.34" stop-color="#a66a3a"/><stop offset="0.46" stop-color="#d9a466"/><stop offset="0.56" stop-color="#8f5530"/>
+      <stop offset="0.68" stop-color="#d8b07a"/><stop offset="0.8" stop-color="#a87446"/><stop offset="1" stop-color="#6e4226"/>
+    </linearGradient>
+    <radialGradient id="shade" cx="0.3" cy="0.3" r="0.85">
+      <stop offset="0.4" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity="0.88"/>
+    </radialGradient>
+    <radialGradient id="atm" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0.85" stop-color="#ffcf8a" stop-opacity="0"/><stop offset="0.9" stop-color="#ffcf8a" stop-opacity="0.3"/><stop offset="1" stop-color="#ffcf8a" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="front"><rect x="-300" y="0" width="600" height="300" transform="rotate(-14)"/></clipPath>
+    <clipPath id="ball"><circle r="190"/></clipPath>
+  </defs>
+  <!-- ring back -->
+  <g transform="rotate(-14)">
+    <ellipse rx="290" ry="58" fill="none" stroke="#c9a77a" stroke-opacity="0.35" stroke-width="22"/>
+    <ellipse rx="252" ry="50" fill="none" stroke="#e0c49a" stroke-opacity="0.45" stroke-width="10"/>
+  </g>
+  <circle r="215" fill="url(#atm)"/>
+  <g clip-path="url(#ball)">
+    <rect x="-200" y="-200" width="400" height="400" fill="url(#bands)" transform="rotate(-14)"/>
+    <g transform="rotate(-14)" fill="none" stroke="#5a3418" stroke-opacity="0.35" stroke-width="3">
+      <path d="M-200 -60 C-120 -70 -40 -50 40 -64 C120 -78 160 -56 200 -62"/>
+      <path d="M-200 40 C-100 30 -20 52 80 36 C140 26 170 44 200 40"/>
+    </g>
+    <ellipse cx="60" cy="50" rx="34" ry="18" fill="#c8643a" stroke="#7a3418" stroke-width="3" transform="rotate(-14)"/>
+  </g>
+  <circle r="190" fill="url(#shade)"/>
+  <!-- ring front -->
+  <g transform="rotate(-14)" clip-path="url(#front)">
+    <ellipse rx="290" ry="58" fill="none" stroke="#c9a77a" stroke-opacity="0.55" stroke-width="22" transform="rotate(14)"/>
+    <ellipse rx="252" ry="50" fill="none" stroke="#e0c49a" stroke-opacity="0.65" stroke-width="10" transform="rotate(14)"/>
+  </g>
+</svg>

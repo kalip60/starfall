@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Starfall</title>
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <div id="game"></div>
+  <div id="hud" class="hidden">
+    <div id="topbar"></div>
+    <div id="left" class="panel"></div>
+    <div id="right" class="panel"></div>
+    <div id="log"></div>
+    <div id="minimap-wrap"><canvas id="minimap" width="200" height="200"></canvas><div id="mm-label"></div></div>
+    <div id="hint"></div>
+    <div id="toast"></div>
+  </div>
+  <div id="modal" class="hidden"></div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

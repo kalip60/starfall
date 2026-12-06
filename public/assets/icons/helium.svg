@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24"><defs><radialGradient id="g" cx="0.4" cy="0.35" r="0.7"><stop offset="0" stop-color="#fffbe0"/><stop offset="0.6" stop-color="#ffd25a"/><stop offset="1" stop-color="#8a6010"/></radialGradient></defs>
+<rect x="6" y="4" width="12" height="17" rx="5" fill="url(#g)" stroke="#3a2808" stroke-width="0.8"/>
+<rect x="9" y="2" width="6" height="3" rx="1" fill="#8a919c" stroke="#2a2e34" stroke-width="0.6"/>
+<text x="12" y="16" font-family="Consolas,monospace" font-size="6.5" font-weight="bold" text-anchor="middle" fill="#3a2808">He</text></svg>

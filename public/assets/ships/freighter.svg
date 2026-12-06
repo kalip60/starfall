@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-32 -20 64 40" width="64" height="40">
+  <defs>
+    <linearGradient id="h" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#68717d"/><stop offset="0.5" stop-color="#b9c1ca"/><stop offset="1" stop-color="#5c6570"/>
+    </linearGradient>
+    <linearGradient id="k" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4c4336"/><stop offset="0.5" stop-color="#81725f"/><stop offset="1" stop-color="#453c30"/>
+    </linearGradient>
+    <linearGradient id="k2" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#384856"/><stop offset="0.5" stop-color="#637989"/><stop offset="1" stop-color="#32414e"/>
+    </linearGradient>
+    <radialGradient id="n" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#d6f7ff"/><stop offset="0.5" stop-color="#3fa9ff"/><stop offset="1" stop-color="#0a2236" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <!-- engine block -->
+  <rect x="-30" y="-10" width="8" height="20" rx="1.5" fill="#3a4049" stroke="#14171b" stroke-width="0.6"/>
+  <circle cx="-30" cy="-5.5" r="3" fill="url(#n)"/>
+  <circle cx="-30" cy="5.5" r="3" fill="url(#n)"/>
+  <!-- spine -->
+  <rect x="-24" y="-3" width="40" height="6" fill="#4b525c" stroke="#191c21" stroke-width="0.6"/>
+  <!-- containers -->
+  <g stroke="#15120e" stroke-width="0.6">
+    <rect x="-22" y="-13" width="9" height="10" rx="0.6" fill="url(#k)"/>
+    <rect x="-12" y="-13" width="9" height="10" rx="0.6" fill="url(#k2)"/>
+    <rect x="-2" y="-13" width="9" height="10" rx="0.6" fill="url(#k)"/>
+    <rect x="-22" y="3" width="9" height="10" rx="0.6" fill="url(#k2)"/>
+    <rect x="-12" y="3" width="9" height="10" rx="0.6" fill="url(#k)"/>
+    <rect x="-2" y="3" width="9" height="10" rx="0.6" fill="url(#k2)"/>
+  </g>
+  <g stroke="#000" stroke-opacity="0.35" stroke-width="0.4">
+    <path d="M-19 -13 V-3 M-16 -13 V-3 M-9 -13 V-3 M-6 -13 V-3 M1 -13 V-3 M4 -13 V-3"/>
+    <path d="M-19 3 V13 M-16 3 V13 M-9 3 V13 M-6 3 V13 M1 3 V13 M4 3 V13"/>
+  </g>
+  <!-- rear turret mount -->
+  <circle cx="-17.5" cy="0" r="3.6" fill="#22272e" stroke="#0e1114" stroke-width="0.6"/><circle cx="-17.5" cy="0" r="2.7" fill="none" stroke="#6b7480" stroke-width="0.4"/>
+  <!-- bridge section -->
+  <path d="M26 -3 L28 0 L26 3 L16 9 L8 9 L8 -9 L16 -9 Z" fill="url(#h)" stroke="#191c21" stroke-width="0.8"/>
+  <path d="M16 -9 L16 9" stroke="#5a6470" stroke-width="0.5"/>
+  <path d="M25 -2 L19 -5 L19 5 L25 2 Z" fill="#1a5070" stroke="#0b1a26" stroke-width="0.5"/>
+  <path d="M24 -1.6 L20 -3.6" stroke="#9fe8ff" stroke-width="0.6"/>
+  <circle cx="12" cy="0" r="3.6" fill="#22272e" stroke="#0e1114" stroke-width="0.6"/><circle cx="12" cy="0" r="2.7" fill="none" stroke="#6b7480" stroke-width="0.4"/>
+  <circle cx="8" cy="-9" r="0.8" fill="#ff5050"/>
+  <circle cx="8" cy="9" r="0.8" fill="#50ff7a"/>
+</svg>

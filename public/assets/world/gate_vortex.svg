@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-56 -56 112 112" width="112" height="112">
+  <defs>
+    <radialGradient id="v" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.95"/>
+      <stop offset="0.25" stop-color="#bfe6ff" stop-opacity="0.75"/>
+      <stop offset="0.6" stop-color="#3a8fff" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#1a3c8f" stop-opacity="0.15"/>
+    </radialGradient>
+  </defs>
+  <circle r="54" fill="url(#v)"/>
+  <g fill="none" stroke="#dff2ff" stroke-linecap="round">
+    <path d="M0 -50 C30 -48 46 -20 38 6" stroke-width="2.5" stroke-opacity="0.55"/>
+    <path d="M0 50 C-30 48 -46 20 -38 -6" stroke-width="2.5" stroke-opacity="0.55"/>
+    <path d="M-40 -28 C-20 -44 10 -40 22 -22" stroke-width="1.8" stroke-opacity="0.45"/>
+    <path d="M40 28 C20 44 -10 40 -22 22" stroke-width="1.8" stroke-opacity="0.45"/>
+    <path d="M0 -30 C18 -28 28 -10 22 6" stroke-width="1.5" stroke-opacity="0.6"/>
+    <path d="M0 30 C-18 28 -28 10 -22 -6" stroke-width="1.5" stroke-opacity="0.6"/>
+    <path d="M-14 -10 C-4 -18 10 -14 12 -2" stroke-width="1.2" stroke-opacity="0.7"/>
+    <path d="M14 10 C4 18 -10 14 -12 2" stroke-width="1.2" stroke-opacity="0.7"/>
+  </g>
+</svg>

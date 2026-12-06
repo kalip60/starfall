@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-64 -64 128 128" width="128" height="128">
+  <defs>
+    <radialGradient id="g" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0.55" stop-color="#fff" stop-opacity="0"/><stop offset="0.85" stop-color="#fff" stop-opacity="0.25"/><stop offset="0.97" stop-color="#fff" stop-opacity="0.8"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="hex" width="12" height="10.4" patternUnits="userSpaceOnUse">
+      <path d="M3 0 L9 0 L12 5.2 L9 10.4 L3 10.4 L0 5.2 Z" fill="none" stroke="#fff" stroke-opacity="0.18" stroke-width="0.8"/>
+    </pattern>
+  </defs>
+  <circle r="62" fill="url(#hex)"/>
+  <circle r="64" fill="url(#g)"/>
+</svg>

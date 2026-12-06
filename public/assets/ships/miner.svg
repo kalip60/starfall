@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-28 -22 56 44" width="56" height="44">
+  <defs>
+    <linearGradient id="h" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#776d58"/><stop offset="0.5" stop-color="#c5baa3"/><stop offset="1" stop-color="#6a614e"/>
+    </linearGradient>
+    <linearGradient id="d" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#575d66"/><stop offset="0.5" stop-color="#8b949d"/><stop offset="1" stop-color="#4f565e"/>
+    </linearGradient>
+    <radialGradient id="n" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#d6f7ff"/><stop offset="0.5" stop-color="#3fa9ff"/><stop offset="1" stop-color="#0a2236" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="l" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#fff3d0"/><stop offset="0.5" stop-color="#ffa64d"/><stop offset="1" stop-color="#5a2a00"/>
+    </radialGradient>
+  </defs>
+  <!-- mining arms -->
+  <path d="M8 -9 L20 -14 L23 -11 L12 -6 Z" fill="url(#d)" stroke="#1a1d22" stroke-width="0.6"/>
+  <path d="M8 9 L20 14 L23 11 L12 6 Z" fill="url(#d)" stroke="#1a1d22" stroke-width="0.6"/>
+  <circle cx="22" cy="-12.5" r="2.4" fill="url(#l)" stroke="#2a1a08" stroke-width="0.5"/>
+  <circle cx="22" cy="12.5" r="2.4" fill="url(#l)" stroke="#2a1a08" stroke-width="0.5"/>
+  <!-- engines -->
+  <rect x="-25" y="-12" width="6" height="8" rx="1.5" fill="#3a3f47" stroke="#14171b" stroke-width="0.5"/>
+  <rect x="-25" y="4" width="6" height="8" rx="1.5" fill="#3a3f47" stroke="#14171b" stroke-width="0.5"/>
+  <circle cx="-25" cy="-8" r="2.8" fill="url(#n)"/>
+  <circle cx="-25" cy="8" r="2.8" fill="url(#n)"/>
+  <!-- hull -->
+  <path d="M16 -9 L19 0 L16 9 L-14 14 L-20 10 L-20 -10 L-14 -14 Z" fill="url(#h)" stroke="#221e15" stroke-width="0.8"/>
+  <!-- ore bay -->
+  <rect x="-13" y="-9" width="20" height="18" rx="1.5" fill="#4a4535" stroke="#221e15" stroke-width="0.6"/>
+  <path d="M-8 -9 L-8 9 M-3 -9 L-3 9 M2 -9 L2 9" stroke="#2c2920" stroke-width="0.6"/>
+  <path d="M-13 0 L7 0" stroke="#6a634e" stroke-width="0.5"/>
+  <!-- hazard stripes -->
+  <path d="M-19 -9.5 L-17 -12 L-16 -12 L-18 -9.5 Z M-17 -9.5 L-15 -12 L-14 -12 L-16 -9.5 Z" fill="#ffd23a"/>
+  <path d="M-19 9.5 L-17 12 L-16 12 L-18 9.5 Z M-17 9.5 L-15 12 L-14 12 L-16 9.5 Z" fill="#ffd23a"/>
+  <!-- turret mount -->
+  <circle cx="-15" cy="0" r="3.6" fill="#22272e" stroke="#0e1114" stroke-width="0.6"/><circle cx="-15" cy="0" r="2.7" fill="none" stroke="#6b7480" stroke-width="0.4"/>
+  <!-- cockpit -->
+  <path d="M17 -4 L18.5 0 L17 4 L11 4 L11 -4 Z" fill="#1a5070" stroke="#0b1a26" stroke-width="0.5"/>
+  <path d="M16.5 -2.6 L12 -2.6" stroke="#9fe8ff" stroke-width="0.6"/>
+  <circle cx="-14" cy="-14" r="0.8" fill="#ff5050"/>
+  <circle cx="-14" cy="14" r="0.8" fill="#50ff7a"/>
+</svg>

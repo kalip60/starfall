@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-11 -6 22 12" width="22" height="12">
+  <defs>
+    <radialGradient id="d" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#cbd2db"/><stop offset="0.6" stop-color="#7a8492"/><stop offset="1" stop-color="#363d46"/>
+    </radialGradient>
+    <linearGradient id="b" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3a414a"/><stop offset="0.5" stop-color="#a2acb8"/><stop offset="1" stop-color="#2a3038"/>
+    </linearGradient>
+  </defs>
+  <rect x="1.5" y="-2.3" width="8.6" height="1.6" rx="0.4" fill="url(#b)" stroke="#14181d" stroke-width="0.35"/>
+  <rect x="1.5" y="0.7" width="8.6" height="1.6" rx="0.4" fill="url(#b)" stroke="#14181d" stroke-width="0.35"/>
+  <rect x="9" y="-2.5" width="1.5" height="2" rx="0.3" fill="#262b32"/>
+  <rect x="9" y="0.5" width="1.5" height="2" rx="0.3" fill="#262b32"/>
+  <path d="M-4.2 -3.8 L1.6 -3.4 L4 -1.6 L4 1.6 L1.6 3.4 L-4.2 3.8 L-5 0 Z" fill="url(#d)" stroke="#14181d" stroke-width="0.5"/>
+  <path d="M-3.4 -2.6 L1 -2.3 M-3.4 2.6 L1 2.3" stroke="#4a525d" stroke-width="0.35"/>
+  <rect x="-3.6" y="-1" width="2" height="2" rx="0.3" fill="#2a3038" stroke="#a7b0bb" stroke-width="0.2"/>
+</svg>

@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-26 -20 52 40" width="52" height="40">
+  <defs>
+    <linearGradient id="h" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#6d7783"/><stop offset="0.5" stop-color="#bdc5cf"/><stop offset="1" stop-color="#616a76"/>
+    </linearGradient>
+    <linearGradient id="p" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#484f59"/><stop offset="0.5" stop-color="#717b87"/><stop offset="1" stop-color="#424952"/>
+    </linearGradient>
+    <radialGradient id="c" cx="0.35" cy="0.35" r="0.7">
+      <stop offset="0" stop-color="#e8fbff"/><stop offset="0.4" stop-color="#5fd3ff"/><stop offset="1" stop-color="#0d3550"/>
+    </radialGradient>
+    <radialGradient id="n" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#d6f7ff"/><stop offset="0.5" stop-color="#3fa9ff"/><stop offset="1" stop-color="#0a2236" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <!-- side pods -->
+  <path d="M8 -7 L-4 -13 L-16 -13 L-18 -9 L-8 -6 Z" fill="url(#p)" stroke="#191d23" stroke-width="0.7"/>
+  <path d="M8 7 L-4 13 L-16 13 L-18 9 L-8 6 Z" fill="url(#p)" stroke="#191d23" stroke-width="0.7"/>
+  <rect x="-21" y="-13.5" width="6" height="5" rx="1" fill="#353b44" stroke="#14181d" stroke-width="0.5"/>
+  <rect x="-21" y="8.5" width="6" height="5" rx="1" fill="#353b44" stroke="#14181d" stroke-width="0.5"/>
+  <circle cx="-21" cy="-11" r="2.2" fill="url(#n)"/>
+  <circle cx="-21" cy="11" r="2.2" fill="url(#n)"/>
+  <!-- main engine -->
+  <rect x="-22" y="-3.5" width="7" height="7" rx="1.2" fill="#353b44" stroke="#14181d" stroke-width="0.5"/>
+  <circle cx="-22" cy="0" r="2.8" fill="url(#n)"/>
+  <!-- hull -->
+  <path d="M22 0 L12 -6 L2 -8.5 L-8 -8 L-17 -6 L-17 6 L-8 8 L2 8.5 L12 6 Z" fill="url(#h)" stroke="#191d23" stroke-width="0.8"/>
+  <path d="M12 -6 L12 6 M2 -8.5 L2 8.5 M-8 -8 L-8 8" stroke="#5a6470" stroke-width="0.45"/>
+  <path d="M2 -4 L-14 -4 M2 4 L-14 4" stroke="#4d5662" stroke-width="0.4"/>
+  <!-- turret mount -->
+  <circle cx="-3" cy="0" r="4" fill="#22272e" stroke="#0e1114" stroke-width="0.6"/><circle cx="-3" cy="0" r="3.1" fill="none" stroke="#6b7480" stroke-width="0.4"/>
+  <!-- bridge -->
+  <path d="M15 0 L10 -3 L6 -3 L6 3 L10 3 Z" fill="url(#c)" stroke="#0b1a26" stroke-width="0.5"/>
+  <path d="M13 -0.8 L10 -2.2 L7.5 -2.2" stroke="#fff" stroke-opacity="0.7" stroke-width="0.4" fill="none"/>
+  <!-- greebles -->
+  <rect x="-13" y="-6.5" width="3" height="2" fill="#6c7683"/>
+  <rect x="-13" y="4.5" width="3" height="2" fill="#6c7683"/>
+  <circle cx="-16" cy="-13" r="0.8" fill="#ff5050"/>
+  <circle cx="-16" cy="13" r="0.8" fill="#50ff7a"/>
+</svg>
